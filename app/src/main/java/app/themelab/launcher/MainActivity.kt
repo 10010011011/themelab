@@ -1,0 +1,112 @@
+package app.themelab.launcher
+
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.themelab.launcher.data.AppInfo
+import app.themelab.launcher.data.AppRepository
+import app.themelab.launcher.ui.HomeRoot
+import app.themelab.launcher.ui.Onboarding
+import app.themelab.launcher.ui.ThemeLabTheme
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var repo: AppRepository
+    private val isDefault = mutableStateOf(false)
+    private val homeTick = mutableIntStateOf(0)
+
+    private val roleLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            isDefault.value = HomeRole.isDefault(this)
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+
+        repo = AppRepository(this)
+        repo.start()
+        isDefault.value = HomeRole.isDefault(this)
+
+        setContent {
+            ThemeLabTheme {
+                val state by repo.state.collectAsStateWithLifecycle()
+                if (isDefault.value) {
+                    HomeRoot(
+                        state = state,
+                        homeTick = homeTick.intValue,
+                        onLaunch = ::launchApp,
+                    )
+                } else {
+                    Onboarding(
+                        onSetDefault = ::requestHome,
+                        onOpenSettings = ::openHomeSettings,
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isDefault.value = HomeRole.isDefault(this)
+    }
+
+    /** Home button pressed while we are the home app: close the drawer and return to the first screen. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        isDefault.value = HomeRole.isDefault(this)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homeTick.intValue++
+    }
+
+    override fun onDestroy() {
+        repo.stop()
+        super.onDestroy()
+    }
+
+    private fun launchApp(app: AppInfo) {
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(app.component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            // App was removed or is not launchable any more.
+        }
+    }
+
+    private fun requestHome() {
+        val intent = HomeRole.requestIntent(this)
+        if (intent == null) {
+            openHomeSettings()
+            return
+        }
+        try {
+            roleLauncher.launch(intent)
+        } catch (e: Exception) {
+            openHomeSettings()
+        }
+    }
+
+    private fun openHomeSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+        } catch (e: Exception) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+}
