@@ -68,7 +68,11 @@ jobs:
           shopt -s nullglob
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk out/ThemeLab-debug.apk
-          FILES=(out/ThemeLab-debug.apk out/*.png out/*.txt)
+          FILES=()
+          for f in out/ThemeLab-debug.apk out/*.png out/*.txt; do
+            if [ -s "$f" ]; then FILES+=("$f"); fi
+          done
+          ls -la out
           gh release delete latest --cleanup-tag -y 2>/dev/null || true
           gh release create latest "${FILES[@]}" --prerelease --target "${{ github.sha }}" \
             --title "ThemeLab latest (run ${{ github.run_number }})" --notes "Commit ${{ github.sha }}"
@@ -87,7 +91,8 @@ jobs:
               printf 'APK: %s/ThemeLab-debug.apk\n' "$REL"
               printf 'Screenshots: %s/onboarding.png %s/home.png %s/drawer.png\n' "$REL" "$REL" "$REL"
             else
-              printf 'FAILED - run #%s (%s)\nCommit %s\n\n' "${{ github.run_number }}" "$RUN" "${{ github.sha }}"
+              printf 'FAILED - run #%s (%s)\nCommit %s\n' "${{ github.run_number }}" "$RUN" "${{ github.sha }}"
+              printf 'Smoke step: %s, verdict: %s\n\n' "${{ steps.smoke.outcome }}" "$(cat out/verdict.txt 2>/dev/null || echo 'none')"
               echo '```'
               if [ -f build.log ]; then
                 grep -nE '^e: |: error:|error:|What went wrong|Execution failed|Could not |FAILED' build.log | head -60 | cut -c1-300
