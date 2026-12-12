@@ -3,6 +3,7 @@ package app.themelab.launcher.ui
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -30,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -50,6 +52,8 @@ import java.util.Locale
 @Composable
 fun HomeRoot(state: AppState, homeTick: Int, onLaunch: (AppInfo) -> Unit) {
     var drawerOpen by remember { mutableStateOf(false) }
+    // The home content fades out behind the drawer so it does not ghost through the scrim.
+    val homeAlpha by animateFloatAsState(targetValue = if (drawerOpen) 0f else 1f, label = "homeAlpha")
 
     // Home button pressed: close the drawer.
     LaunchedEffect(homeTick) { drawerOpen = false }
@@ -57,11 +61,13 @@ fun HomeRoot(state: AppState, homeTick: Int, onLaunch: (AppInfo) -> Unit) {
     BackHandler(enabled = true) { drawerOpen = false }
 
     Box(Modifier.fillMaxSize()) {
-        HomePage(
-            dock = state.dock,
-            onLaunch = onLaunch,
-            onOpenDrawer = { drawerOpen = true },
-        )
+        Box(Modifier.fillMaxSize().alpha(homeAlpha)) {
+            HomePage(
+                dock = state.dock,
+                onLaunch = onLaunch,
+                onOpenDrawer = { drawerOpen = true },
+            )
+        }
         AnimatedVisibility(
             visible = drawerOpen,
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),

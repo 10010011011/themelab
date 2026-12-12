@@ -19,7 +19,6 @@ adb exec-out screencap -p > "$OUT/onboarding.png"
 
 # 2. Make it the home app, press Home: must show the real home screen.
 adb shell cmd role add-role-holder --user 0 android.app.role.HOME "$PKG" 0 > "$OUT/role-set.txt" 2>&1
-adb shell cmd role get-role-holders android.app.role.HOME | grep -q "$PKG" || adb shell pm set-home-activity "$PKG/.MainActivity" >> "$OUT/role-set.txt" 2>&1
 sleep 2
 adb shell input keyevent KEYCODE_HOME
 sleep 5
@@ -33,17 +32,24 @@ adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 30 / 100)) 
 sleep 3
 adb exec-out screencap -p > "$OUT/drawer.png"
 
-# 4. Home again: must close the drawer.
+# 4. Type in the search field: the list must filter.
+adb shell input tap $((W / 2)) $((H * 12 / 100))
+sleep 1
+adb shell input text chr
+sleep 2
+adb exec-out screencap -p > "$OUT/search.png"
+
+# 5. Home again: must close the drawer.
 adb shell input keyevent KEYCODE_HOME
 sleep 3
 adb exec-out screencap -p > "$OUT/home2.png"
 
-adb shell cmd role get-role-holders android.app.role.HOME > "$OUT/role.txt" 2>&1
+adb shell cmd shortcut get-default-launcher > "$OUT/role.txt" 2>&1
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" > "$OUT/focus.txt" 2>&1
 adb logcat -d | grep -E "ANR in|FATAL EXCEPTION|Process: $PKG" > "$OUT/errors.txt" 2>&1
 
 FAIL=0
-grep -q "$PKG" "$OUT/role.txt" || { echo "ROLE NOT HELD"; FAIL=1; }
+grep -q "$PKG" "$OUT/role.txt" || { echo "NOT THE DEFAULT LAUNCHER"; FAIL=1; }
 grep -q "$PKG" "$OUT/focus.txt" || { echo "LAUNCHER NOT FOCUSED"; FAIL=1; }
 [ -s "$OUT/errors.txt" ] && { echo "CRASH OR ANR IN LOGCAT"; FAIL=1; }
 if [ "$FAIL" = 0 ]; then echo PASS > "$OUT/verdict.txt"; else echo FAIL > "$OUT/verdict.txt"; fi
