@@ -35,14 +35,17 @@ jobs:
           keytool -list -keystore "$RUNNER_TEMP/themelab.p12" -storepass themelab | tail -2
           printf 'storeFile=%s\nstorePassword=themelab\nkeyAlias=themelab\nkeyPassword=themelab\n' "$RUNNER_TEMP/themelab.p12" > keystore.properties
 
-      - name: Unit tests and debug APK
+      - name: Unit tests, debug and release APKs
         id: build
         run: |
           set -o pipefail
-          gradle --no-daemon --console=plain :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee build.log
+          gradle --no-daemon --console=plain :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease 2>&1 | tee build.log
 
-      - name: Verify APK signer
-        run: python3 ci/verify_signer.py app/build/outputs/apk/debug/app-debug.apk 25:B6:D5:31:0E:5B:3E:9B:0E:B8:E2:75:1A:C3:71:DF:80:75:AC:81:CE:F8:3A:07:74:D6:AB:80:24:31:BF:CB
+      - name: Verify APK signers
+        run: |
+          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
+            python3 ci/verify_signer.py "$apk" 25:B6:D5:31:0E:5B:3E:9B:0E:B8:E2:75:1A:C3:71:DF:80:75:AC:81:CE:F8:3A:07:74:D6:AB:80:24:31:BF:CB
+          done
 
       - name: Enable KVM
         run: |
@@ -50,7 +53,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Emulator smoke test (Android 12)
+      - name: Emulator smoke test of the release APK (Android 12)
         id: smoke
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
@@ -59,7 +62,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash ci/smoke.sh app/build/outputs/apk/debug/app-debug.apk
+          script: bash ci/smoke.sh app/build/outputs/apk/release/app-release.apk
 
       - name: Publish release (latest)
         env:
@@ -67,9 +70,10 @@ jobs:
         run: |
           shopt -s nullglob
           mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/ThemeLab.apk
           cp app/build/outputs/apk/debug/app-debug.apk out/ThemeLab-debug.apk
           FILES=()
-          for f in out/ThemeLab-debug.apk out/*.png out/*.txt; do
+          for f in out/ThemeLab.apk out/ThemeLab-debug.apk out/*.png out/*.txt; do
             if [ -s "$f" ]; then FILES+=("$f"); fi
           done
           ls -la out
@@ -87,15 +91,16 @@ jobs:
           {
             if [ "${{ job.status }}" = "success" ]; then
               printf 'OK - run #%s (%s)\nCommit %s\n' "${{ github.run_number }}" "$RUN" "${{ github.sha }}"
-              printf 'Smoke test (Android 12 emulator): %s (step: %s)\n' "$(cat out/verdict.txt 2>/dev/null || echo 'no verdict')" "${{ steps.smoke.outcome }}"
-              printf 'APK: %s/ThemeLab-debug.apk\n' "$REL"
-              printf 'Screenshots: %s/onboarding.png %s/home.png %s/drawer.png\n' "$REL" "$REL" "$REL"
+              printf 'Smoke test of the release APK (Android 12 emulator): %s (step: %s)\n' "$(cat out/verdict.txt 2>/dev/null || echo 'no verdict')" "${{ steps.smoke.outcome }}"
+              printf 'APK (release, recommended): %s/ThemeLab.apk\n' "$REL"
+              printf 'APK (debug): %s/ThemeLab-debug.apk\n' "$REL"
+              printf 'Screenshots: %s/onboarding.png %s/home.png %s/drawer.png %s/search.png\n' "$REL" "$REL" "$REL" "$REL"
             else
               printf 'FAILED - run #%s (%s)\nCommit %s\n' "${{ github.run_number }}" "$RUN" "${{ github.sha }}"
               printf 'Smoke step: %s, verdict: %s\n\n' "${{ steps.smoke.outcome }}" "$(cat out/verdict.txt 2>/dev/null || echo 'none')"
               echo '```'
               if [ -f build.log ]; then
-                grep -nE '^e: |: error:|error:|What went wrong|Execution failed|Could not |FAILED' build.log | head -60 | cut -c1-300
+                grep -nE '^e: |: error:|error:|What went wrong|Execution failed|Could not |FAILED|R8|Missing class' build.log | head -60 | cut -c1-300
                 echo '--- tail ---'
                 tail -n 30 build.log | cut -c1-300
               else
