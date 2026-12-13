@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -45,14 +47,21 @@ import androidx.compose.ui.unit.sp
 import app.themelab.launcher.data.AppInfo
 import app.themelab.launcher.logic.AppSearch
 
+/** Searchable list of every app. Used full-screen (swipe-up style) and inside the side tray. */
 @Composable
-fun AppDrawer(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onClose: () -> Unit) {
+fun AppDrawer(
+    apps: List<AppInfo>,
+    onLaunch: (AppInfo) -> Unit,
+    onAppLongPress: (AppInfo) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    columns: Int = 4,
+) {
     var query by remember { mutableStateOf("") }
     val shown = remember(apps, query) { AppSearch.filter(apps, query) { it.label } }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier
             // Swallow touches so nothing under the drawer reacts.
             .pointerInput(Unit) { detectTapGestures { } }
             .background(Color.Black.copy(alpha = 0.78f))
@@ -76,14 +85,48 @@ fun AppDrawer(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onClose: () -> U
             onSubmit = { shown.firstOrNull()?.let(onLaunch) },
         )
         LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
+            columns = GridCells.Fixed(columns),
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         ) {
             items(shown, key = { it.key }) { app ->
-                AppIcon(app, showLabel = true, onClick = { onLaunch(app) })
+                AppIcon(
+                    app,
+                    showLabel = true,
+                    onClick = { onLaunch(app) },
+                    onLongClick = { onAppLongPress(app) },
+                )
             }
         }
+    }
+}
+
+/** The drawer as a panel that slides in from the right edge. */
+@Composable
+fun SideTray(
+    apps: List<AppInfo>,
+    onLaunch: (AppInfo) -> Unit,
+    onAppLongPress: (AppInfo) -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.35f))
+            .pointerInput(Unit) { detectTapGestures { onClose() } },
+    ) {
+        AppDrawer(
+            apps = apps,
+            onLaunch = onLaunch,
+            onAppLongPress = onAppLongPress,
+            onClose = onClose,
+            columns = 3,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .fillMaxWidth(0.82f)
+                .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)),
+        )
     }
 }
 
@@ -118,11 +161,22 @@ private fun SearchField(query: String, onChange: (String) -> Unit, onSubmit: () 
 }
 
 @Composable
-fun AppIcon(app: AppInfo, showLabel: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun AppIcon(
+    app: AppInfo,
+    showLabel: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .pointerInput(onLongClick != null) {
+                detectTapGestures(
+                    onTap = { onClick() },
+                    onLongPress = onLongClick?.let { long -> { _: Offset -> long() } },
+                )
+            }
             .padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
