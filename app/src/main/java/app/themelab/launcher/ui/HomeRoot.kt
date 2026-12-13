@@ -2,6 +2,7 @@ package app.themelab.launcher.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -86,6 +87,10 @@ fun HomeRoot(
     val pageCount = HomeLayout.pageCount(home.items) + if (drag.active) 1 else 0
     val pagerState = rememberPagerState(pageCount = { pageCount })
 
+    // The home content fades out behind full-screen overlays so it does not ghost through them.
+    val coversHome = (overlay == Overlay.Drawer && cfg.drawer == DrawerStyle.SWIPE_UP) || overlay == Overlay.Settings
+    val homeAlpha by animateFloatAsState(targetValue = if (coversHome) 0f else 1f, label = "homeAlpha")
+
     // Keep the layout in sync with the installed apps; in "no drawer" mode every app gets an icon.
     LaunchedEffect(installed, cfg.drawer) {
         if (installed.isEmpty()) return@LaunchedEffect
@@ -144,6 +149,7 @@ fun HomeRoot(
         Column(
             Modifier
                 .fillMaxSize()
+                .alpha(homeAlpha)
                 .pointerInput(cfg.drawer) {
                     if (cfg.drawer != DrawerStyle.SWIPE_UP) return@pointerInput
                     val threshold = 56.dp.toPx()
