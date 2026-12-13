@@ -2,6 +2,7 @@ package app.themelab.launcher
 
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.themelab.launcher.data.AppInfo
 import app.themelab.launcher.data.AppRepository
+import app.themelab.launcher.data.HomeStore
 import app.themelab.launcher.ui.HomeRoot
 import app.themelab.launcher.ui.Onboarding
 import app.themelab.launcher.ui.ThemeLabTheme
@@ -22,6 +24,7 @@ import app.themelab.launcher.ui.ThemeLabTheme
 class MainActivity : ComponentActivity() {
 
     private lateinit var repo: AppRepository
+    private lateinit var store: HomeStore
     private val isDefault = mutableStateOf(false)
     private val homeTick = mutableIntStateOf(0)
 
@@ -39,6 +42,7 @@ class MainActivity : ComponentActivity() {
 
         repo = AppRepository(this)
         repo.start()
+        store = HomeStore(this)
         isDefault.value = HomeRole.isDefault(this)
 
         setContent {
@@ -46,9 +50,12 @@ class MainActivity : ComponentActivity() {
                 val state by repo.state.collectAsStateWithLifecycle()
                 if (isDefault.value) {
                     HomeRoot(
-                        state = state,
+                        appState = state,
+                        store = store,
                         homeTick = homeTick.intValue,
                         onLaunch = ::launchApp,
+                        onAppInfo = ::openAppInfo,
+                        onWallpaper = ::openWallpaper,
                     )
                 } else {
                     Onboarding(
@@ -65,7 +72,7 @@ class MainActivity : ComponentActivity() {
         isDefault.value = HomeRole.isDefault(this)
     }
 
-    /** Home button pressed while we are the home app: close the drawer and return to the first screen. */
+    /** Home button pressed while we are the home app: close overlays and return to the first page. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         isDefault.value = HomeRole.isDefault(this)
@@ -86,6 +93,27 @@ class MainActivity : ComponentActivity() {
             startActivity(intent)
         } catch (e: Exception) {
             // App was removed or is not launchable any more.
+        }
+    }
+
+    private fun openAppInfo(app: AppInfo) {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", app.component.packageName, null),
+                ),
+            )
+        } catch (e: Exception) {
+            // No settings screen available.
+        }
+    }
+
+    private fun openWallpaper() {
+        try {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+        } catch (e: Exception) {
+            // No wallpaper picker available.
         }
     }
 
