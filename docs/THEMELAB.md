@@ -19,29 +19,38 @@ Decision: a fresh Kotlin + Compose launcher, minSdk 31, that asks for Android's 
 
 Risks:
 
-- Gesture navigation with third-party launchers is reported as flaky or disabled on some phones (Xiaomi; an older Motorola thread). Recents stay with the OEM. Test on the target phone early.
+- Gesture navigation with third-party launchers is reported as flaky or disabled on some phones. It worked on the target phone with stage A.
 - Android 13+ may need extra steps for accessibility services on sideloaded apps (island, gestures).
+- The side-tray edge handle sits where the system back gesture lives. Tap it, or swipe from just inside the edge.
 
 ## Verification (every push to main)
 
-1. JVM unit tests, debug APK.
-2. APK signer must equal the stable key, so updates install over each other.
-3. Android 12 emulator: opened as an app it shows onboarding; after the HOME role is set and Home is pressed it shows the home screen; swipe up opens the drawer; Home closes it; no crash or ANR in logcat.
-4. Screenshots and verdict are attached to Releases -> `latest`. The newest result, with compile errors if any, is Releases -> `ci-status`.
+1. JVM unit tests (`logic/`), debug and release APKs.
+2. APK signers must equal the stable key, so updates install over each other.
+3. Android 12 emulator smoke test of the release APK (`ci/smoke.sh`): onboarding, HOME role, home, drawer, search, no crash or ANR.
+4. UI driver (`ci/drive.py`, uiautomator + adb input): add from drawer, drag, restart persistence, remove, settings, side tray, no-drawer. Add a step here for every new feature.
+5. Screenshots, `drive.txt` and the verdict are attached to Releases -> `latest`. The newest result, with compile errors if any, is Releases -> `ci-status`.
 
 ## Stages
 
-| # | Stage | Notes |
+| # | Stage | Status |
 |---|---|---|
-| A | Real home | HOME role, onboarding, big clock, dock, app drawer + search |
-| B | Home editing | drag-and-drop icons, pages, folders, grid size; drawer styles: swipe-up, side slide tray, no drawer |
-| C | Theme packs | JSON packs, first pack Mono (embossed monochrome icons), wallpaper apply |
-| D | Native widgets | clock, tasks, weather, calendar, music drawn by the launcher, pre-placed by the theme; optional hosted widgets |
-| E | Timed tasks + timer | play/pause only, 05:00 reset, week to year history, JVM tests |
-| F | Dynamic Island | accessibility overlay centered on the camera cutout (reference: Droidbubble, MIT) |
-| G | Air gestures | Jarvis-Air classifier, double volume-press trigger, 5 s camera window |
-| H | Web space | zero-permission sandboxed WebView, offline CDN cache |
-| I | System colors (optional) | companion ColorBlendr fork via Shizuku |
+| A | Real home: HOME role, onboarding, big clock, dock, app drawer + search | done, works on the phone |
+| B | Home editing: pages, drag and drop, add from drawer, remove, grid size, labels, drawer styles (swipe-up, side tray, no drawer), persistence | done, emulator-verified |
+| C | Theme packs: JSON packs, first pack Mono (embossed monochrome icons), wallpaper apply | next |
+| D | Native widgets: tasks, weather, calendar, music drawn by the launcher and pre-placed by the theme; optional hosted widgets | |
+| E | Timed tasks + timer: play/pause only, 05:00 reset, week to year history, JVM tests | |
+| F | Dynamic Island: accessibility overlay centered on the camera cutout (reference: Droidbubble, MIT) | |
+| G | Air gestures: Jarvis-Air classifier, double volume-press trigger, 5 s camera window | |
+| H | Web space: zero-permission sandboxed WebView, offline CDN cache | |
+| I | System colors (optional): companion ColorBlendr fork via Shizuku | |
+
+## Code map
+
+- `logic/`: pure Kotlin with JVM tests. `AppSearch`, `HomeLayout` (grid rules: place, move/swap, fit, sync apps), `HomeCodec` (text storage format), `HomeModel` (items, config).
+- `data/`: `AppRepository` (apps, dock, package changes), `HomeStore` (layout and settings, file `home.txt`, saved off the main thread).
+- `ui/`: `HomeRoot` (overlays, pager, drawers), `Workspace` (paged grid, drag), `AppDrawer` + `SideTray`, `Overlays` (menus, settings), `NativeWidgets` (clock; add a widget to `NativeWidgets.all` and the `when` in `NativeWidget`).
+- `ci/`: workflow helpers, signer check, emulator smoke test and UI driver.
 
 ## Rules
 
