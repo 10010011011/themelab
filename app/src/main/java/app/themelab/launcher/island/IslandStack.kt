@@ -1,0 +1,28 @@
+package app.themelab.launcher.island
+
+data class CompactSlots(val left: IslandActivity?, val right: IslandActivity?, val overflow: Int)
+
+/** Pure selection logic: which activities the island shows and where. */
+object IslandStack {
+
+    /** Persistent activities, highest priority first, newest first within a priority. */
+    fun ordered(all: List<IslandActivity>): List<IslandActivity> =
+        all.filter { it.transientMs == 0L }
+            .sortedWith(compareByDescending<IslandActivity> { it.kind.priority }.thenByDescending { it.postedAt })
+
+    /** The newest short-lived alert, if any. Alerts pre-empt the normal presentation. */
+    fun alert(all: List<IslandActivity>): IslandActivity? =
+        all.filter { it.transientMs > 0L }.maxByOrNull { it.postedAt }
+
+    /** One activity uses both sides of the camera; two sit side by side; more show a count. */
+    fun compact(ordered: List<IslandActivity>): CompactSlots = when (ordered.size) {
+        0 -> CompactSlots(null, null, 0)
+        1 -> CompactSlots(ordered[0], ordered[0], 0)
+        else -> CompactSlots(ordered[0], ordered[1], ordered.size - 2)
+    }
+
+    fun clampFocus(focus: Int, count: Int): Int = if (count <= 0) 0 else focus.coerceIn(0, count - 1)
+
+    fun cycle(focus: Int, delta: Int, count: Int): Int =
+        if (count <= 0) 0 else ((focus + delta) % count + count) % count
+}
