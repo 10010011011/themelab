@@ -28,7 +28,8 @@ data class Presentation(
 }
 
 object IslandPresenter {
-    const val DOT_DP = 12f
+    /** Touch target of the small dot that stands in for a hidden island. */
+    const val DOT_DP = 28f
     const val IDLE_SIDE_DP = 14f
     const val ALERT_BODY_DP = 40f
     const val ALERT_WIDTH_DP = 260f
@@ -71,7 +72,7 @@ object IslandPresenter {
             PresentationKind.DOT -> base(
                 DOT_DP, DOT_DP,
                 IslandGeometry.clampCenterShift(
-                    layout.centerShiftDp + layout.gapDp / 2f + DOT_DP / 2f + 6f, DOT_DP, screenWidthDp,
+                    layout.centerShiftDp + layout.gapDp / 2f + DOT_DP / 2f + 2f, DOT_DP, screenWidthDp,
                 ),
                 0f,
             )

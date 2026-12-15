@@ -53,12 +53,13 @@ fun IslandOverlay(p: Presentation, settings: IslandSettings, layout: IslandLayou
     val width by animateDpAsState(p.widthDp.dp, tween(260), label = "islandW")
     val height by animateDpAsState(p.heightDp.dp, tween(260), label = "islandH")
     val radiusDp = when (p.kind) {
-        PresentationKind.DOT -> 6f
+        PresentationKind.DOT -> 0f
         PresentationKind.EXPANDED, PresentationKind.ALERT -> 26f
         else -> layout.pillHeightDp / 2f
     }
     val radius by animateDpAsState(radiusDp.dp, tween(260), label = "islandR")
     val latest by rememberUpdatedState(p)
+    val fill = if (p.kind == PresentationKind.DOT) Color.Transparent else Color.Black
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(
@@ -66,7 +67,7 @@ fun IslandOverlay(p: Presentation, settings: IslandSettings, layout: IslandLayou
                 .width(width)
                 .height(height)
                 .clip(RoundedCornerShape(radius))
-                .background(Color.Black)
+                .background(fill)
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { off ->
@@ -141,7 +142,7 @@ private fun swipe(p: Presentation, dx: Float, dy: Float, t: Float, cb: IslandCal
 private fun Content(p: Presentation, layout: IslandLayout, scale: Float, widthDp: Float, cb: IslandCallbacks) {
     if (p.kind == PresentationKind.DOT) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
         }
         return
     }

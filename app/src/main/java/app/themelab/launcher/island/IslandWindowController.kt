@@ -178,8 +178,10 @@ class IslandWindowController(private val service: AccessibilityService) {
         val shown = p.kind != PresentationKind.NONE
         val targetW = if (shown) (p.widthDp * density).roundToInt().coerceAtLeast(1) else 1
         val targetH = if (shown) (p.heightDp * density).roundToInt().coerceAtLeast(1) else 1
+        // The hidden-island dot is centred on the pill row, not stuck to the top edge.
+        val dotOffsetDp = if (p.kind == PresentationKind.DOT) max(0f, (lay.pillHeightDp - p.heightDp) / 2f) else 0f
         lp.x = (p.centerShiftDp * density).roundToInt()
-        lp.y = if (shown) (lay.topDp * density).roundToInt() else 0
+        lp.y = if (shown) ((lay.topDp + dotOffsetDp) * density).roundToInt() else 0
         lp.flags = if (shown) {
             lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         } else {

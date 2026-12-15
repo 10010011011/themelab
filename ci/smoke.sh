@@ -49,9 +49,14 @@ FAIL=0
 python3 ci/drive.py > "$OUT/drive.txt" 2>&1 || { echo "UI DRIVER FAILED"; FAIL=1; }
 cat "$OUT/drive.txt"
 
+# 7. Dynamic Island with an emulated camera hole.
+python3 ci/drive_island.py > "$OUT/drive-island.txt" 2>&1 || { echo "ISLAND DRIVER FAILED"; FAIL=1; }
+cat "$OUT/drive-island.txt"
+
 adb shell cmd shortcut get-default-launcher > "$OUT/role.txt" 2>&1
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" > "$OUT/focus.txt" 2>&1
 adb logcat -d | grep -E "ANR in|FATAL EXCEPTION|Process: $PKG" > "$OUT/errors.txt" 2>&1
+adb logcat -d | grep -iE "ThemeLabIsland|IslandAccessibility|IslandWindow" | head -40 > "$OUT/island-log.txt" 2>&1
 
 grep -q "$PKG" "$OUT/role.txt" || { echo "NOT THE DEFAULT LAUNCHER"; FAIL=1; }
 grep -q "$PKG" "$OUT/focus.txt" || { echo "LAUNCHER NOT FOCUSED"; FAIL=1; }
