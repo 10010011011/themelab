@@ -53,6 +53,7 @@ fun isIslandServiceEnabled(context: Context): Boolean {
 @Composable
 fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, onOpenAppInfo: () -> Unit) {
     val s by IslandHub.settings.collectAsState()
+    val screen by IslandHub.screenInfo.collectAsState()
     val context = LocalContext.current
     var serviceOn by remember { mutableStateOf(isIslandServiceEnabled(context)) }
     LaunchedEffect(Unit) {
@@ -102,7 +103,9 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
                 IChip("App info", false, onOpenAppInfo)
             }
         }
-        IHeading("Dynamic Island")
+        IHeading("Camera detection")
+        Text(screen, color = Color(0xFFB0B0B0), fontSize = 13.sp, lineHeight = 18.sp)
+        IHeading("Show the island")
         IChipRow(listOf("Island on" to true, "Island off" to false), s.enabled) { v -> change { it.copy(enabled = v) } }
         IHeading("Idle pill around the camera")
         IChipRow(listOf("Idle pill on" to true, "Idle pill off" to false), s.idlePill) { v -> change { it.copy(idlePill = v) } }

@@ -44,19 +44,22 @@ adb shell input keyevent KEYCODE_HOME
 sleep 3
 adb exec-out screencap -p > "$OUT/home2.png"
 
-# 6. Home editing: add from drawer, drag, persistence, remove, settings, drawer styles.
 FAIL=0
-python3 ci/drive.py > "$OUT/drive.txt" 2>&1 || { echo "UI DRIVER FAILED"; FAIL=1; }
-cat "$OUT/drive.txt"
 
-# 7. Dynamic Island with an emulated camera hole.
+# 6. Dynamic Island first, while the home is still the default one (clock only, swipe-up drawer).
 python3 ci/drive_island.py > "$OUT/drive-island.txt" 2>&1 || { echo "ISLAND DRIVER FAILED"; FAIL=1; }
 cat "$OUT/drive-island.txt"
 
+# 7. Home editing: add from drawer, drag, persistence, remove, settings, drawer styles.
+python3 ci/drive.py > "$OUT/drive.txt" 2>&1 || { echo "UI DRIVER FAILED"; FAIL=1; }
+cat "$OUT/drive.txt"
+
 adb shell cmd shortcut get-default-launcher > "$OUT/role.txt" 2>&1
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" > "$OUT/focus.txt" 2>&1
-adb logcat -d | grep -E "ANR in|FATAL EXCEPTION|Process: $PKG" > "$OUT/errors.txt" 2>&1
-adb logcat -d | grep -iE "ThemeLabIsland|IslandAccessibility|IslandWindow" | head -40 > "$OUT/island-log.txt" 2>&1
+adb logcat -d -v threadtime > /tmp/logcat.txt 2>&1
+# Crash and ANR lines with the stack that follows them, so the cause is visible in the release.
+grep -A 25 -E "FATAL EXCEPTION|ANR in" /tmp/logcat.txt | head -c 20000 > "$OUT/errors.txt"
+grep -iE "ThemeLabIsland|IslandAccessibility|IslandWindow" /tmp/logcat.txt | tail -n 80 > "$OUT/island-log.txt"
 
 grep -q "$PKG" "$OUT/role.txt" || { echo "NOT THE DEFAULT LAUNCHER"; FAIL=1; }
 grep -q "$PKG" "$OUT/focus.txt" || { echo "LAUNCHER NOT FOCUSED"; FAIL=1; }

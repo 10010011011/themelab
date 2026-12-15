@@ -7,14 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PixelFormat
-import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
-import android.util.DisplayMetrics
-import android.view.Display
+import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.Surface
 import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,14 +31,25 @@ import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private const val TAG = "ThemeLabIsland"
+private const val SETTLE_MS = 340L
+
+/** Screen facts read from the window manager. */
+private data class ScreenInfo(
+    val widthPx: Int,
+    val density: Float,
+    val cutout: CutoutRect?,
+    val landscape: Boolean,
+    val source: String,
+)
+
 /**
- * Owns the island's overlay window. The window always hugs the pill: it grows at once when the
- * island grows and shrinks after the animation, so touches outside the pill reach the app below.
+ * Owns the island's overlay window. The window hugs the pill: it grows at once when the island
+ * grows and shrinks after the animation, so touches outside the pill reach the app below.
  */
 class IslandWindowController(private val service: AccessibilityService) {
 
     private val wm = service.getSystemService(WindowManager::class.java)
-    private val displays = service.getSystemService(DisplayManager::class.java)
     private val keyguard = service.getSystemService(KeyguardManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -54,10 +62,11 @@ class IslandWindowController(private val service: AccessibilityService) {
     private var params: WindowManager.LayoutParams? = null
     private var job: Job? = null
     private var settle: Runnable? = null
-    private var shownW = 1
-    private var shownH = 1
+    private var appliedW = 1
+    private var appliedH = 1
     private var lastUi = IslandUiState()
     private var lastSettings = IslandSettings()
+    private var lastInfo = ""
 
     private var presentation by mutableStateOf(Presentation.NONE)
     private var layout by mutableStateOf(IslandGeometry.layout(null, 1080, 2.75f, IslandSettings()))
@@ -112,6 +121,7 @@ class IslandWindowController(private val service: AccessibilityService) {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         }
         ContextCompat.registerReceiver(service, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         battery.start()
@@ -142,35 +152,60 @@ class IslandWindowController(private val service: AccessibilityService) {
         ringer.stop()
         demo.stop()
         IslandHub.setActionHandler(null)
-        settle?.let { handler.removeCallbacks(it) }
+        handler.removeCallbacksAndMessages(null)
         view?.let { runCatching { wm.removeViewImmediate(it) } }
         view = null
         params = null
+        settle = null
         owner.stop()
+    }
+
+    /** Size, density, camera cutout and orientation, read through WindowMetrics (API 30+, we need 31). */
+    private fun readScreen(): ScreenInfo {
+        val dm = service.resources.displayMetrics
+        val metrics = runCatching { wm.currentWindowMetrics }
+            .onFailure { Log.w(TAG, "currentWindowMetrics unavailable", it) }
+            .getOrNull()
+        if (metrics == null) {
+            val landscape = dm.widthPixels > dm.heightPixels
+            return ScreenInfo(dm.widthPixels, dm.density, null, landscape, "Display size only")
+        }
+        val bounds = metrics.bounds
+        val rect = metrics.windowInsets.displayCutout?.boundingRectTop
+        val cutout = rect?.takeUnless { it.isEmpty }?.let { CutoutRect(it.left, it.top, it.right, it.bottom) }
+        val source = if (cutout != null) "Android reports a camera cutout" else "Android reports no camera cutout"
+        return ScreenInfo(bounds.width(), dm.density, cutout, bounds.width() > bounds.height(), source)
     }
 
     private fun recompute() {
         val v = view ?: return
         val s = lastSettings
-        val display = displays.getDisplay(Display.DEFAULT_DISPLAY) ?: return
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        display.getRealMetrics(metrics)
-        val density = metrics.density
-        val cutout = display.cutout?.boundingRectTop?.takeUnless { it.isEmpty }
-            ?.let { CutoutRect(it.left, it.top, it.right, it.bottom) }
-        val landscape = display.rotation == Surface.ROTATION_90 || display.rotation == Surface.ROTATION_270
+        val screen = readScreen()
         val locked = keyguard?.isKeyguardLocked == true
-        val visible = s.enabled && !landscape && !locked
-
+        val visible = s.enabled && !screen.landscape && !locked
         if (s.enabled && s.demo) demo.start(service.packageName) else demo.stop()
 
-        val lay = IslandGeometry.layout(cutout, metrics.widthPixels, density, s)
-        val p = IslandPresenter.present(lastUi, s, lay, metrics.widthPixels / density, visible)
+        val lay = IslandGeometry.layout(screen.cutout, screen.widthPx, screen.density, s)
+        val p = IslandPresenter.present(lastUi, s, lay, screen.widthPx / screen.density, visible)
+        val info = describe(screen, lay)
+        if (info != lastInfo) {
+            lastInfo = info
+            Log.i(TAG, info)
+            IslandHub.setScreenInfo(info)
+        }
         settingsState = s
         layout = lay
         presentation = p
-        applyWindow(v, p, lay, density)
+        applyWindow(v, p, lay, screen.density)
+    }
+
+    private fun describe(screen: ScreenInfo, lay: IslandLayout): String {
+        val cut = screen.cutout
+        val hole = if (cut == null) "no hole" else "hole ${cut.width}x${cut.height} px at x ${cut.left} to ${cut.right}"
+        val orientation = if (screen.landscape) "landscape, island hidden" else "portrait"
+        return "${screen.source} ($hole). Screen ${screen.widthPx} px at ${"%.2f".format(screen.density)}x, " +
+            "$orientation. Pill ${lay.pillHeightDp.roundToInt()} dp high, " +
+            "centre ${lay.centerShiftDp.roundToInt()} dp from the middle."
     }
 
     private fun applyWindow(v: ComposeView, p: Presentation, lay: IslandLayout, density: Float) {
@@ -180,29 +215,37 @@ class IslandWindowController(private val service: AccessibilityService) {
         val targetH = if (shown) (p.heightDp * density).roundToInt().coerceAtLeast(1) else 1
         // The hidden-island dot is centred on the pill row, not stuck to the top edge.
         val dotOffsetDp = if (p.kind == PresentationKind.DOT) max(0f, (lay.pillHeightDp - p.heightDp) / 2f) else 0f
-        lp.x = (p.centerShiftDp * density).roundToInt()
-        lp.y = if (shown) ((lay.topDp + dotOffsetDp) * density).roundToInt() else 0
-        lp.flags = if (shown) {
+        val x = (p.centerShiftDp * density).roundToInt()
+        val y = if (shown) ((lay.topDp + dotOffsetDp) * density).roundToInt() else 0
+        // Grow at once so no animation frame is clipped. Shrinking waits until the animation has finished.
+        appliedW = max(appliedW, targetW)
+        appliedH = max(appliedH, targetH)
+        val flags = if (shown) {
             lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         } else {
             lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
-        // Grow at once so the animation is never clipped; shrink after it has finished.
-        lp.width = max(targetW, shownW)
-        lp.height = max(targetH, shownH)
-        runCatching { wm.updateViewLayout(v, lp) }
-        shownW = lp.width
-        shownH = lp.height
-        settle?.let { handler.removeCallbacks(it) }
-        val r = Runnable {
-            lp.width = targetW
-            lp.height = targetH
-            runCatching { wm.updateViewLayout(v, lp) }
-            shownW = targetW
-            shownH = targetH
+        if (lp.x != x || lp.y != y || lp.width != appliedW || lp.height != appliedH || lp.flags != flags) {
+            lp.x = x
+            lp.y = y
+            lp.width = appliedW
+            lp.height = appliedH
+            lp.flags = flags
+            runCatching { wm.updateViewLayout(v, lp) }.onFailure { Log.w(TAG, "updateViewLayout failed", it) }
         }
-        settle = r
-        handler.postDelayed(r, SETTLE_MS)
+        settle?.let { handler.removeCallbacks(it) }
+        settle = null
+        if (appliedW != targetW || appliedH != targetH) {
+            val r = Runnable {
+                appliedW = targetW
+                appliedH = targetH
+                lp.width = targetW
+                lp.height = targetH
+                runCatching { wm.updateViewLayout(v, lp) }
+            }
+            settle = r
+            handler.postDelayed(r, SETTLE_MS)
+        }
     }
 
     private fun open(a: IslandActivity) {
@@ -210,9 +253,5 @@ class IslandWindowController(private val service: AccessibilityService) {
         val intent = service.packageManager.getLaunchIntentForPackage(pkg) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { service.startActivity(intent) }
-    }
-
-    private companion object {
-        const val SETTLE_MS = 340L
     }
 }

@@ -10,7 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 
-/** Charging and low-battery alerts. The first reading only records the state, so no alert fires on start. */
+/** Charging and low-battery alerts. The state present at start is recorded silently, so nothing alerts on start. */
 class BatterySource(private val context: Context) {
     private var lastPlugged: Boolean? = null
     private var lowAlerted = false
@@ -22,9 +22,10 @@ class BatterySource(private val context: Context) {
     }
 
     fun start() {
+        // Registering returns the sticky battery state at once. It is recorded without an alert.
         ContextCompat.registerReceiver(
             context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
+        )?.let { handle(it) }
     }
 
     fun stop() {

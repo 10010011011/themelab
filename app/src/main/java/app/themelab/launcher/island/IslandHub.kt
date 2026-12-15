@@ -18,11 +18,15 @@ object IslandHub {
     private val expiry = HashMap<String, Runnable>()
     private val settingsFlow = MutableStateFlow(IslandSettings())
     private val uiFlow = MutableStateFlow(IslandUiState())
+    private val screenFlow = MutableStateFlow("Screen not measured yet")
     private var file: File? = null
     private var actionHandler: ((String, String) -> Unit)? = null
 
     val settings: StateFlow<IslandSettings> = settingsFlow.asStateFlow()
     val ui: StateFlow<IslandUiState> = uiFlow.asStateFlow()
+
+    /** What the window manager reported about the camera and the pill, shown in the settings screen. */
+    val screenInfo: StateFlow<String> = screenFlow.asStateFlow()
 
     @Synchronized
     fun init(context: Context) {
@@ -30,6 +34,10 @@ object IslandHub {
         val f = File(context.applicationContext.filesDir, "island.txt")
         file = f
         runCatching { IslandSettingsCodec.decode(f.readText()) }.getOrNull()?.let { settingsFlow.value = it }
+    }
+
+    fun setScreenInfo(text: String) {
+        screenFlow.value = text
     }
 
     fun updateSettings(transform: (IslandSettings) -> IslandSettings) {

@@ -16,7 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +46,13 @@ jobs:
           for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
             python3 ci/verify_signer.py "$apk" 25:B6:D5:31:0E:5B:3E:9B:0E:B8:E2:75:1A:C3:71:DF:80:75:AC:81:CE:F8:3A:07:74:D6:AB:80:24:31:BF:CB
           done
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python packages for the emulator checks
+        run: python3 -m pip install pillow
 
       - name: Enable KVM
         run: |
@@ -92,12 +99,12 @@ jobs:
             if [ "${{ job.status }}" = "success" ]; then
               printf 'OK - run #%s (%s)\nCommit %s\n' "${{ github.run_number }}" "$RUN" "${{ github.sha }}"
               printf 'Smoke test of the release APK (Android 12 emulator): %s (step: %s)\n' "$(cat out/verdict.txt 2>/dev/null || echo 'no verdict')" "${{ steps.smoke.outcome }}"
+              if [ -s out/errors.txt ]; then echo 'Crash or ANR lines:'; head -c 1500 out/errors.txt; echo; fi
               printf 'APK (release, recommended): %s/ThemeLab.apk\n' "$REL"
               printf 'APK (debug): %s/ThemeLab-debug.apk\n' "$REL"
-              printf 'Screenshots: %s/onboarding.png %s/home.png %s/drawer.png %s/search.png\n' "$REL" "$REL" "$REL" "$REL"
+              printf 'Logs: %s/drive-island.txt %s/drive.txt %s/island-log.txt %s/errors.txt\n' "$REL" "$REL" "$REL" "$REL"
             else
-              printf 'FAILED - run #%s (%s)\nCommit %s\n' "${{ github.run_number }}" "$RUN" "${{ github.sha }}"
-              printf 'Smoke step: %s, verdict: %s\n\n' "${{ steps.smoke.outcome }}" "$(cat out/verdict.txt 2>/dev/null || echo 'none')"
+              printf 'FAILED - run #%s (%s)\nCommit %s\n\n' "${{ github.run_number }}" "$RUN" "${{ github.sha }}"
               echo '```'
               if [ -f build.log ]; then
                 grep -nE '^e: |: error:|error:|What went wrong|Execution failed|Could not |FAILED|R8|Missing class' build.log | head -60 | cut -c1-300
