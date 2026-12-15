@@ -59,7 +59,7 @@ adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" > "$OUT/focus.txt
 adb logcat -d -v threadtime > /tmp/logcat.txt 2>&1
 # Crash and ANR lines with the stack that follows them, so the cause is visible in the release.
 grep -A 25 -E "FATAL EXCEPTION|ANR in" /tmp/logcat.txt | head -c 20000 > "$OUT/errors.txt"
-grep -iE "ThemeLabIsland|IslandAccessibility|IslandWindow" /tmp/logcat.txt | tail -n 80 > "$OUT/island-log.txt"
+grep -iE "ThemeLabIsland|IslandAccessibility|IslandWindow|ThemeLabDriver" /tmp/logcat.txt | tail -n 200 > "$OUT/island-log.txt"
 
 grep -q "$PKG" "$OUT/role.txt" || { echo "NOT THE DEFAULT LAUNCHER"; FAIL=1; }
 grep -q "$PKG" "$OUT/focus.txt" || { echo "LAUNCHER NOT FOCUSED"; FAIL=1; }

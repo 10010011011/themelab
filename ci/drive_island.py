@@ -3,6 +3,8 @@
 
 No camera hole is emulated. Enabling Android's emulated cutout overlay crashes SystemUI (ScreenDecorations) on the
 emulator, so the pill is checked without a hole here; the hole path is covered by the JVM tests.
+A quiet period with no UI dumps is logged between QUIET_START and QUIET_END, to see whether the accessibility
+service is rebound while nothing else touches the accessibility framework.
 Screenshots go to out/ (i*.png). Reuses the helpers of drive.py.
 """
 import re
@@ -74,6 +76,10 @@ def main():
     time.sleep(1)
     d.sh("input keyevent KEYCODE_HOME")
     time.sleep(3.5)
+
+    d.sh("log -t ThemeLabDriver QUIET_START")
+    time.sleep(15)
+    d.sh("log -t ThemeLabDriver QUIET_END")
     d.shot("i1-compact")
     run = black_run(f"{d.OUT}/i1-compact.png", y, w // 2)
     if run is None:
