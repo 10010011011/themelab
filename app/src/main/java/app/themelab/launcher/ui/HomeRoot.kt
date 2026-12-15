@@ -61,6 +61,7 @@ private sealed interface Overlay {
     data object None : Overlay
     data object Drawer : Overlay
     data object Settings : Overlay
+    data object Island : Overlay
     data object HomeMenu : Overlay
     data class ItemMenu(val item: HomeItem) : Overlay
     data class AppMenu(val app: AppInfo) : Overlay
@@ -74,6 +75,8 @@ fun HomeRoot(
     onLaunch: (AppInfo) -> Unit,
     onAppInfo: (AppInfo) -> Unit,
     onWallpaper: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenOwnAppInfo: () -> Unit,
 ) {
     val home = store.state
     val cfg = home.config
@@ -88,7 +91,8 @@ fun HomeRoot(
     val pagerState = rememberPagerState(pageCount = { pageCount })
 
     // The home content fades out behind full-screen overlays so it does not ghost through them.
-    val coversHome = (overlay == Overlay.Drawer && cfg.drawer == DrawerStyle.SWIPE_UP) || overlay == Overlay.Settings
+    val coversHome = (overlay == Overlay.Drawer && cfg.drawer == DrawerStyle.SWIPE_UP) ||
+        overlay == Overlay.Settings || overlay == Overlay.Island
     val homeAlpha by animateFloatAsState(targetValue = if (coversHome) 0f else 1f, label = "homeAlpha")
 
     // Keep the layout in sync with the installed apps; in "no drawer" mode every app gets an icon.
@@ -281,6 +285,7 @@ fun HomeRoot(
                 val hasClock = home.items.any { it.id == "w:clock" }
                 val entries = buildList<Pair<String, () -> Unit>> {
                     add("Home settings" to { overlay = Overlay.Settings })
+                    add("Dynamic Island" to { overlay = Overlay.Island })
                     add(
                         "Wallpaper" to {
                             onWallpaper()
@@ -297,6 +302,11 @@ fun HomeRoot(
                     store.update { s -> s.copy(config = c, items = HomeLayout.fitToGrid(s.items, c.grid)) }
                 },
                 onClose = { overlay = Overlay.None },
+            )
+            Overlay.Island -> IslandSettingsScreen(
+                onClose = { overlay = Overlay.None },
+                onOpenAccessibility = onOpenAccessibility,
+                onOpenAppInfo = onOpenOwnAppInfo,
             )
             Overlay.None, Overlay.Drawer -> Unit
         }

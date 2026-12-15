@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.themelab.launcher.data.AppInfo
 import app.themelab.launcher.data.AppRepository
 import app.themelab.launcher.data.HomeStore
+import app.themelab.launcher.island.IslandHub
 import app.themelab.launcher.ui.HomeRoot
 import app.themelab.launcher.ui.Onboarding
 import app.themelab.launcher.ui.ThemeLabTheme
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
 
+        IslandHub.init(this)
         repo = AppRepository(this)
         repo.start()
         store = HomeStore(this)
@@ -56,6 +58,8 @@ class MainActivity : ComponentActivity() {
                         onLaunch = ::launchApp,
                         onAppInfo = ::openAppInfo,
                         onWallpaper = ::openWallpaper,
+                        onOpenAccessibility = ::openAccessibilitySettings,
+                        onOpenOwnAppInfo = ::openOwnAppInfo,
                     )
                 } else {
                     Onboarding(
@@ -97,15 +101,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openAppInfo(app: AppInfo) {
+        openDetails(app.component.packageName)
+    }
+
+    private fun openOwnAppInfo() {
+        openDetails(packageName)
+    }
+
+    private fun openDetails(pkg: String) {
         try {
             startActivity(
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", app.component.packageName, null),
-                ),
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)),
             )
         } catch (e: Exception) {
             // No settings screen available.
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (e: Exception) {
+            // No accessibility settings available.
         }
     }
 
