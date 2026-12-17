@@ -12,6 +12,8 @@ import android.os.Looper
 import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +34,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private const val TAG = "ThemeLabIsland"
-private const val SETTLE_MS = 340L
+
+/** The spring in the overlay needs about half a second to settle; the window shrinks after it. */
+private const val SETTLE_MS = 650L
 
 /** Screen facts read from the window manager. */
 private data class ScreenInfo(
@@ -41,6 +45,7 @@ private data class ScreenInfo(
     val cutout: CutoutRect?,
     val landscape: Boolean,
     val source: String,
+    val statusBarPx: Int,
 )
 
 /**
@@ -66,11 +71,13 @@ class IslandWindowController(private val service: AccessibilityService) {
     private var appliedH = 1
     private var lastUi = IslandUiState()
     private var lastSettings = IslandSettings()
+    private var lastCalibrating = false
     private var lastInfo = ""
 
     private var presentation by mutableStateOf(Presentation.NONE)
     private var layout by mutableStateOf(IslandGeometry.layout(null, 1080, 2.75f, IslandSettings()))
     private var settingsState by mutableStateOf(IslandSettings())
+    private var calibrating by mutableStateOf(false)
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -83,6 +90,7 @@ class IslandWindowController(private val service: AccessibilityService) {
         onMode = { IslandHub.setMode(it) },
         onCycle = { IslandHub.cycle(it) },
         onAction = { id, action -> IslandHub.performAction(id, action) },
+        onDismiss = { IslandHub.remove(it) },
         onHaptic = {
             if (lastSettings.haptics) view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         },
@@ -95,7 +103,14 @@ class IslandWindowController(private val service: AccessibilityService) {
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
-            setContent { IslandOverlay(presentation, settingsState, layout, callbacks) }
+            // A tap anywhere outside the window closes an open card.
+            setOnTouchListener { _, e ->
+                if (e.actionMasked == MotionEvent.ACTION_OUTSIDE && lastUi.mode == IslandMode.EXPANDED) {
+                    IslandHub.setMode(IslandMode.COLLAPSED)
+                }
+                false
+            }
+            setContent { IslandOverlay(presentation, settingsState, layout, calibrating, callbacks) }
         }
         val lp = WindowManager.LayoutParams(
             1,
@@ -103,6 +118,7 @@ class IslandWindowController(private val service: AccessibilityService) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -126,16 +142,18 @@ class IslandWindowController(private val service: AccessibilityService) {
         ContextCompat.registerReceiver(service, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         battery.start()
         ringer.start()
-        IslandHub.setActionHandler { id, action -> demo.onAction(id, action) }
+        IslandHub.addHandler(demo)
 
         job = scope.launch {
-            combine(IslandHub.ui, IslandHub.settings) { ui, s -> ui to s }.collect { (ui, s) ->
-                handler.post {
-                    lastUi = ui
-                    lastSettings = s
-                    recompute()
+            combine(IslandHub.ui, IslandHub.settings, IslandHub.calibrating) { ui, s, cal -> Triple(ui, s, cal) }
+                .collect { (ui, s, cal) ->
+                    handler.post {
+                        lastUi = ui
+                        lastSettings = s
+                        lastCalibrating = cal
+                        recompute()
+                    }
                 }
-            }
         }
     }
 
@@ -151,7 +169,7 @@ class IslandWindowController(private val service: AccessibilityService) {
         battery.stop()
         ringer.stop()
         demo.stop()
-        IslandHub.setActionHandler(null)
+        IslandHub.removeHandler(demo)
         handler.removeCallbacksAndMessages(null)
         view?.let { runCatching { wm.removeViewImmediate(it) } }
         view = null
@@ -168,13 +186,15 @@ class IslandWindowController(private val service: AccessibilityService) {
             .getOrNull()
         if (metrics == null) {
             val landscape = dm.widthPixels > dm.heightPixels
-            return ScreenInfo(dm.widthPixels, dm.density, null, landscape, "Display size only")
+            return ScreenInfo(dm.widthPixels, dm.density, null, landscape, "Display size only", 0)
         }
         val bounds = metrics.bounds
-        val rect = metrics.windowInsets.displayCutout?.boundingRectTop
+        val insets = metrics.windowInsets
+        val rect = insets.displayCutout?.boundingRectTop
         val cutout = rect?.takeUnless { it.isEmpty }?.let { CutoutRect(it.left, it.top, it.right, it.bottom) }
+        val statusBar = runCatching { insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top }.getOrDefault(0)
         val source = if (cutout != null) "Android reports a camera cutout" else "Android reports no camera cutout"
-        return ScreenInfo(bounds.width(), dm.density, cutout, bounds.width() > bounds.height(), source)
+        return ScreenInfo(bounds.width(), dm.density, cutout, bounds.width() > bounds.height(), source, statusBar)
     }
 
     private fun recompute() {
@@ -186,8 +206,10 @@ class IslandWindowController(private val service: AccessibilityService) {
         if (s.enabled && s.demo) demo.start(service.packageName) else demo.stop()
 
         val lay = IslandGeometry.layout(screen.cutout, screen.widthPx, screen.density, s)
-        val p = IslandPresenter.present(lastUi, s, lay, screen.widthPx / screen.density, visible)
-        val info = describe(screen, lay)
+        val p = IslandPresenter.present(
+            lastUi, s, lay, screen.widthPx / screen.density, visible, System.currentTimeMillis(), lastCalibrating,
+        )
+        val info = describe(screen, lay, s)
         if (info != lastInfo) {
             lastInfo = info
             Log.i(TAG, info)
@@ -195,16 +217,24 @@ class IslandWindowController(private val service: AccessibilityService) {
         }
         settingsState = s
         layout = lay
+        calibrating = lastCalibrating
         presentation = p
         applyWindow(v, p, lay, screen.density)
     }
 
-    private fun describe(screen: ScreenInfo, lay: IslandLayout): String {
+    private fun describe(screen: ScreenInfo, lay: IslandLayout, s: IslandSettings): String {
         val cut = screen.cutout
-        val hole = if (cut == null) "no hole" else "hole ${cut.width}x${cut.height} px at x ${cut.left} to ${cut.right}"
+        val hole = if (cut == null) {
+            "no hole"
+        } else {
+            val used = CutoutShape.hole(cut, screen.density, s.rawCutout)
+            val reported = "reported ${cut.width}x${cut.height} px at x ${cut.left} to ${cut.right}, y ${cut.top} to ${cut.bottom}"
+            if (used == cut) reported else "$reported; used ${used.width}x${used.height} px at y ${used.top} to ${used.bottom}"
+        }
         val orientation = if (screen.landscape) "landscape, island hidden" else "portrait"
-        return "${screen.source} ($hole). Screen ${screen.widthPx} px at ${"%.2f".format(screen.density)}x, " +
-            "$orientation. Pill ${lay.pillHeightDp.roundToInt()} dp high, " +
+        return "${screen.source} ($hole). Status bar ${(screen.statusBarPx / screen.density).roundToInt()} dp. " +
+            "Screen ${screen.widthPx} px at ${"%.2f".format(screen.density)}x, $orientation. " +
+            "Pill ${lay.pillHeightDp.roundToInt()} dp high, ${lay.topDp.roundToInt()} dp from the top, " +
             "centre ${lay.centerShiftDp.roundToInt()} dp from the middle."
     }
 
@@ -248,7 +278,9 @@ class IslandWindowController(private val service: AccessibilityService) {
         }
     }
 
+    /** The owner of the activity opens it (a notification's own intent); otherwise the app is launched. */
     private fun open(a: IslandActivity) {
+        if (IslandHub.open(a)) return
         val pkg = a.pkg ?: return
         val intent = service.packageManager.getLaunchIntentForPackage(pkg) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

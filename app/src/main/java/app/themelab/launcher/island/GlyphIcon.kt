@@ -64,6 +64,29 @@ fun GlyphIcon(glyph: Glyph, color: Color, modifier: Modifier = Modifier) {
                 cornerRadius = CornerRadius(0.08f * w),
             )
             Glyph.DOT -> drawCircle(color, radius = 0.30f * w, center = p(0.5f, 0.5f))
+            Glyph.MESSAGE -> {
+                drawRoundRect(
+                    color,
+                    topLeft = p(0.10f, 0.16f),
+                    size = Size(0.80f * w, 0.54f * h),
+                    cornerRadius = CornerRadius(0.16f * w),
+                )
+                drawPath(poly(0.24f to 0.64f, 0.24f to 0.90f, 0.48f to 0.66f), color)
+            }
+            Glyph.NAV -> drawPath(poly(0.50f to 0.06f, 0.84f to 0.90f, 0.50f to 0.70f, 0.16f to 0.90f), color)
+            Glyph.CLOSE -> {
+                drawLine(color, p(0.26f, 0.26f), p(0.74f, 0.74f), strokeWidth = 0.12f * w, cap = StrokeCap.Round)
+                drawLine(color, p(0.74f, 0.26f), p(0.26f, 0.74f), strokeWidth = 0.12f * w, cap = StrokeCap.Round)
+            }
+            Glyph.CHECK -> {
+                drawLine(color, p(0.22f, 0.54f), p(0.42f, 0.74f), strokeWidth = 0.12f * w, cap = StrokeCap.Round)
+                drawLine(color, p(0.42f, 0.74f), p(0.80f, 0.30f), strokeWidth = 0.12f * w, cap = StrokeCap.Round)
+            }
+            Glyph.PLUS -> {
+                drawLine(color, p(0.50f, 0.24f), p(0.50f, 0.76f), strokeWidth = 0.12f * w, cap = StrokeCap.Round)
+                drawLine(color, p(0.24f, 0.50f), p(0.76f, 0.50f), strokeWidth = 0.12f * w, cap = StrokeCap.Round)
+            }
+            Glyph.HANGUP -> drawLine(color, p(0.18f, 0.50f), p(0.82f, 0.50f), strokeWidth = 0.24f * w, cap = StrokeCap.Round)
         }
     }
 }
