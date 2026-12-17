@@ -2,24 +2,31 @@ package app.themelab.launcher.ui
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,17 +37,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.graphics.drawable.toBitmap
 import app.themelab.launcher.island.AnchorMode
 import app.themelab.launcher.island.IslandAccessibilityService
 import app.themelab.launcher.island.IslandHub
+import app.themelab.launcher.island.IslandSamples
 import app.themelab.launcher.island.IslandSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** True when the accessibility service that hosts the island is switched on in system settings. */
 fun isIslandServiceEnabled(context: Context): Boolean {
@@ -50,19 +64,41 @@ fun isIslandServiceEnabled(context: Context): Boolean {
     return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
 }
 
+/** True when this app is allowed to read notifications (timers, messages, calls and music come through them). */
+fun isNotificationAccessEnabled(context: Context): Boolean =
+    NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+private fun openNotificationAccess(context: Context) {
+    val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
 @Composable
 fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, onOpenAppInfo: () -> Unit) {
     val s by IslandHub.settings.collectAsState()
     val screen by IslandHub.screenInfo.collectAsState()
+    val diag by IslandHub.diag.collectAsState()
+    val connected by IslandHub.listenerConnected.collectAsState()
+    val guide by IslandHub.calibrating.collectAsState()
     val context = LocalContext.current
     var serviceOn by remember { mutableStateOf(isIslandServiceEnabled(context)) }
+    var accessOn by remember { mutableStateOf(isNotificationAccessEnabled(context)) }
+    var showApps by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             serviceOn = isIslandServiceEnabled(context)
+            accessOn = isNotificationAccessEnabled(context)
             delay(1000)
         }
     }
+    // The placement guide never stays on after the screen is closed.
+    DisposableEffect(Unit) { onDispose { IslandHub.setCalibrating(false) } }
     fun change(transform: (IslandSettings) -> IslandSettings) = IslandHub.updateSettings(transform)
+
+    if (showApps) {
+        IslandAppsScreen(onBack = { showApps = false })
+        return
+    }
 
     Column(
         Modifier
@@ -103,21 +139,80 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
                 IChip("App info", false, onOpenAppInfo)
             }
         }
-        IHeading("Camera detection")
-        Text(screen, color = Color(0xFFB0B0B0), fontSize = 13.sp, lineHeight = 18.sp)
         IHeading("Show the island")
         IChipRow(listOf("Island on" to true, "Island off" to false), s.enabled) { v -> change { it.copy(enabled = v) } }
-        IHeading("Idle pill around the camera")
-        IChipRow(listOf("Idle pill on" to true, "Idle pill off" to false), s.idlePill) { v -> change { it.copy(idlePill = v) } }
         IHeading("Demo activities (a timer and a music player)")
         IChipRow(listOf("Demo on" to true, "Demo off" to false), s.demo) { v -> change { it.copy(demo = v) } }
-        IHeading("Haptics")
-        IChipRow(listOf("Haptics on" to true, "Haptics off" to false), s.haptics) { v -> change { it.copy(haptics = v) } }
+        IHeading("Preview")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IChip("Message", false) { IslandSamples.post("message") }
+            IChip("Call", false) { IslandSamples.post("call") }
+            IChip("Timer", false) { IslandSamples.post("timer") }
+            IChip("Navigation", false) { IslandSamples.post("navigation") }
+        }
+
+        IHeading("Notification access")
+        Text(
+            when {
+                !accessOn -> "Notification access: off"
+                connected -> "Notification access: on, connected"
+                else -> "Notification access: on, connecting"
+            },
+            color = if (accessOn) Color(0xFF8BE28B) else Color(0xFFFFB74D),
+            fontSize = 15.sp,
+        )
+        if (!accessOn) {
+            Text(
+                "Timers, messages, calls and music reach the island through notifications. Turn on ThemeLab Dynamic Island in notification access. The island only draws what a notification says; it does not store or send it. On Android 13 and newer you may first need App info > menu > Allow restricted settings.",
+                color = Color(0xFFB0B0B0),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IChip("Open notification access", false) { openNotificationAccess(context) }
+                IChip("App info", false, onOpenAppInfo)
+            }
+        }
+
+        IHeading("What the island shows")
+        IToggleRow("Timers and stopwatches", s.showTimers) { v -> change { it.copy(showTimers = v) } }
+        IToggleRow("Messages", s.showMessages) { v -> change { it.copy(showMessages = v) } }
+        IToggleRow("Calls", s.showCalls) { v -> change { it.copy(showCalls = v) } }
+        IToggleRow("Music and video", s.showMedia) { v -> change { it.copy(showMedia = v) } }
+        IToggleRow("Navigation and live updates", s.showLive) { v -> change { it.copy(showLive = v) } }
+        IToggleRow("Downloads and uploads", s.showProgress) { v -> change { it.copy(showProgress = v) } }
+        IToggleRow("Every other notification", s.showOther) { v -> change { it.copy(showOther = v) } }
+        IHeading("Apps")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IChip("App rules (${s.blocked.size} blocked, ${s.liveApps.size} live)", false) { showApps = true }
+        }
+
+        IHeading("Camera detection")
+        Text(screen, color = Color(0xFFB0B0B0), fontSize = 13.sp, lineHeight = 18.sp)
+        IHeading("Camera shape")
+        IChipRow(listOf("Smart" to false, "As reported" to true), s.rawCutout) { v -> change { it.copy(rawCutout = v) } }
+        Text(
+            "Smart corrects phones that report the camera as a tall rectangle from the top edge. Try As reported if the pill sits wrong.",
+            color = Color(0xFF8A8A8A),
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
         IHeading("Camera position")
         IChipRow(
             listOf("Auto" to AnchorMode.AUTO, "Center" to AnchorMode.CENTER, "Left" to AnchorMode.LEFT, "Right" to AnchorMode.RIGHT),
             s.anchor,
         ) { v -> change { it.copy(anchor = v) } }
+        IHeading("Placement guide")
+        IChipRow(listOf("Guide on" to true, "Guide off" to false), guide) { v -> IslandHub.setCalibrating(v) }
+        Text(
+            "Guide on shows a light pill. The black camera hole should sit in its middle. Use the offsets below to line it up.",
+            color = Color(0xFF8A8A8A),
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
         IStepper("Horizontal offset", s.offsetX, " dp", { change { it.copy(offsetX = (it.offsetX - 1).coerceAtLeast(-60)) } }) {
             change { it.copy(offsetX = (it.offsetX + 1).coerceAtMost(60)) }
         }
@@ -130,12 +225,136 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
         IStepper("Size", s.scale, "%", { change { it.copy(scale = (it.scale - 5).coerceAtLeast(70)) } }) {
             change { it.copy(scale = (it.scale + 5).coerceAtMost(150)) }
         }
+
+        IHeading("Idle pill around the camera")
+        IChipRow(listOf("Idle pill on" to true, "Idle pill off" to false), s.idlePill) { v -> change { it.copy(idlePill = v) } }
+        IHeading("Haptics")
+        IChipRow(listOf("Haptics on" to true, "Haptics off" to false), s.haptics) { v -> change { it.copy(haptics = v) } }
+
+        IHeading("Recent decisions")
+        if (diag.isEmpty()) {
+            Text(
+                "Nothing yet. Notifications the island shows or skips are listed here, with the reason.",
+                color = Color(0xFF8A8A8A),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+            )
+        } else {
+            diag.forEach { line ->
+                Text(line, color = Color(0xFFB0B0B0), fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(bottom = 4.dp))
+            }
+        }
         Text(
-            "Tap the pill to open the app. Long-press it to expand. Swipe up or sideways to hide it, tap the dot to bring it back.",
+            "Tap the pill to open the app. Long-press it to expand. Swipe up to hide it, tap the dot to bring it back. With one music player, swipe sideways to skip tracks. Tap outside an open card to close it.",
             color = Color(0xFF8A8A8A),
             fontSize = 12.sp,
             lineHeight = 17.sp,
             modifier = Modifier.padding(top = 20.dp),
+        )
+    }
+}
+
+private data class AppRow(val pkg: String, val label: String)
+
+private fun loadApps(context: Context): List<AppRow> {
+    val pm = context.packageManager
+    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return pm.queryIntentActivities(launcher, 0)
+        .map { AppRow(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+        .filter { it.pkg != context.packageName }
+        .distinctBy { it.pkg }
+        .sortedBy { it.label.lowercase() }
+}
+
+/** One rule per app: Default (follows the switches), Live (ongoing notifications become live activities), Blocked. */
+@Composable
+private fun IslandAppsScreen(onBack: () -> Unit) {
+    val s by IslandHub.settings.collectAsState()
+    val context = LocalContext.current
+    var apps by remember { mutableStateOf<List<AppRow>>(emptyList()) }
+    LaunchedEffect(Unit) { apps = withContext(Dispatchers.Default) { loadApps(context) } }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { } }
+            .background(Color(0xF2101010))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "App rules",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Light,
+                modifier = Modifier.weight(1f),
+            )
+            IChip("Back", true, onBack)
+        }
+        Text(
+            "Tap an app to change its rule. Default follows the switches. Live turns any ongoing notification of the app into a live activity. Blocked never shows the app.",
+            color = Color(0xFFB0B0B0),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
+        )
+        LazyColumn(Modifier.weight(1f)) {
+            items(apps, key = { it.pkg }) { app ->
+                val mode = when {
+                    app.pkg in s.blocked -> 2
+                    app.pkg in s.liveApps -> 1
+                    else -> 0
+                }
+                AppRuleRow(app, mode) {
+                    val next = (mode + 1) % 3
+                    IslandHub.updateSettings { st ->
+                        st.copy(
+                            blocked = if (next == 2) st.blocked + app.pkg else st.blocked - app.pkg,
+                            liveApps = if (next == 1) st.liveApps + app.pkg else st.liveApps - app.pkg,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRuleRow(app: AppRow, mode: Int, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val icon = remember(app.pkg) {
+        runCatching { context.packageManager.getApplicationIcon(app.pkg).toBitmap(72, 72).asImageBitmap() }.getOrNull()
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Image(icon, null, Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)))
+        } else {
+            Spacer(Modifier.size(36.dp))
+        }
+        Text(
+            app.label,
+            color = Color.White,
+            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+        )
+        Text(
+            when (mode) {
+                1 -> "Live"
+                2 -> "Blocked"
+                else -> "Default"
+            },
+            color = when (mode) {
+                1 -> Color(0xFF64B5F6)
+                2 -> Color(0xFFFF8A80)
+                else -> Color(0xFF9A9A9A)
+            },
+            fontSize = 14.sp,
         )
     }
 }
@@ -149,6 +368,16 @@ private fun IHeading(title: String) {
 private fun <T> IChipRow(options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (label, value) -> IChip(label, value == selected) { onSelect(value) } }
+    }
+}
+
+@Composable
+private fun IToggleRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        IChip("On", value) { onChange(true) }
+        Spacer(Modifier.width(6.dp))
+        IChip("Off", !value) { onChange(false) }
     }
 }
 
