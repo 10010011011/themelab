@@ -8,6 +8,7 @@ data class CutoutRect(val left: Int, val top: Int, val right: Int, val bottom: I
     val width: Int get() = right - left
     val height: Int get() = bottom - top
     val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
     val isEmpty: Boolean get() = width <= 0 || height <= 0
 }
 
@@ -22,29 +23,93 @@ data class IslandLayout(
     val hasHole: Boolean,
 )
 
+/** Fixed sizes shared by the presenter (window size) and the overlay (drawing), all in dp. */
+object IslandMetrics {
+    const val MIN_PILL_DP = 30f
+    const val MAX_PILL_DP = 37f
+    const val PAD_V_DP = 6f
+    const val FALLBACK_PILL_DP = 32f
+    const val FALLBACK_TOP_DP = 8f
+
+    const val ICON_DP = 22f
+    const val ICON_TEXT_GAP_DP = 5f
+    const val TEXT_INSET_DP = 12f
+    const val CHAR_DP = 7.2f
+    const val WAVE_DP = 20f
+    const val RING_DP = 18f
+    const val MAX_CHARS = 8
+
+    const val CARD_MARGIN_DP = 11f
+    const val CARD_MAX_DP = 371f
+    const val CARD_RADIUS_DP = 38f
+
+    const val BODY_TOP_DP = 4f
+    const val BODY_BOTTOM_DP = 10f
+    const val TITLE_H_DP = 20f
+    const val SUB_H_DP = 16f
+    const val BODY2_H_DP = 34f
+    const val GAP_DP = 4f
+    const val PROGRESS_H_DP = 22f
+    const val BAR_H_DP = 18f
+    const val CONTROLS_H_DP = 44f
+    const val ACTION_ROW_H_DP = 48f
+    const val TIME_ROW_H_DP = 56f
+    const val RICH_MIN_ROW_DP = 44f
+    const val RICH_ICON_DP = 40f
+    const val CALL_GAP_DP = 8f
+}
+
+/** What the correction made of the rectangle that Android reports for the camera. */
+object CutoutShape {
+    private const val MAX_PUNCH_DP = 80f
+
+    /**
+     * Some phones report a punch-hole as a rectangle that starts at the top edge of the screen and is taller
+     * than wide: the hole plus the margin above it. Centring the pill on that rectangle puts it too high.
+     * Then the hole is the square at the bottom of the rectangle.
+     */
+    fun hole(reported: CutoutRect, density: Float, raw: Boolean): CutoutRect {
+        if (raw) return reported
+        val touchesTop = reported.top <= 1
+        val tall = reported.height > reported.width * 1.2f
+        val small = reported.width <= MAX_PUNCH_DP * density
+        return if (touchesTop && tall && small) {
+            CutoutRect(reported.left, reported.bottom - reported.width, reported.right, reported.bottom)
+        } else {
+            reported
+        }
+    }
+}
+
 /** Pure geometry for the island, so the camera clearance can be unit tested. */
 object IslandGeometry {
-    const val MIN_PILL_DP = 28f
-    const val PAD_V_DP = 4f
-    private const val CHIP_BASE_DP = 34f
-    private const val CHAR_DP = 7f
 
     fun layout(cutout: CutoutRect?, screenWidthPx: Int, density: Float, s: IslandSettings): IslandLayout {
-        val hole = cutout?.takeUnless { it.isEmpty }
+        val hole = cutout?.takeUnless { it.isEmpty }?.let { CutoutShape.hole(it, density, s.rawCutout) }
+        val screenW = screenWidthPx / density
         val holeW = hole?.let { it.width / density } ?: 0f
         val holeH = hole?.let { it.height / density } ?: 0f
-        val holeTop = hole?.let { it.top / density } ?: 0f
-        val screenW = screenWidthPx / density
-        val autoCenter = hole?.let { it.centerX / density } ?: (screenW / 2f)
+        val holeCx = hole?.let { it.centerX / density } ?: (screenW / 2f)
+        val holeCy = hole?.let { it.centerY / density } ?: 0f
         val side = (screenW * 0.28f).coerceIn(24f, 180f)
         val center = when (s.anchor) {
-            AnchorMode.AUTO -> autoCenter
+            AnchorMode.AUTO -> holeCx
             AnchorMode.CENTER -> screenW / 2f
             AnchorMode.LEFT -> screenW / 2f - side
             AnchorMode.RIGHT -> screenW / 2f + side
         }
-        val pill = max(holeH + 2 * PAD_V_DP, MIN_PILL_DP)
-        val top = if (hole != null) max(0f, holeTop - (pill - holeH) / 2f) else 6f
+        val pill: Float
+        val top: Float
+        if (hole != null) {
+            // Centred on the hole. When that would reach above the screen, the pill gets shorter instead of moving down.
+            val wanted = min(max(holeH + 2 * IslandMetrics.PAD_V_DP, IslandMetrics.MIN_PILL_DP), IslandMetrics.MAX_PILL_DP)
+            val covering = max(wanted, holeH + 4f)
+            pill = max(min(covering, 2f * holeCy), holeH + 2f)
+            top = max(0f, holeCy - pill / 2f)
+        } else {
+            pill = IslandMetrics.FALLBACK_PILL_DP
+            top = IslandMetrics.FALLBACK_TOP_DP
+        }
         return IslandLayout(
             centerShiftDp = center - screenW / 2f + s.offsetX,
             topDp = max(0f, top + s.offsetY),
@@ -54,27 +119,75 @@ object IslandGeometry {
         )
     }
 
-    /** Width of one compact chip (glyph plus optional short text). */
-    fun chipWidthDp(text: String, scalePercent: Int): Float {
-        val base = CHIP_BASE_DP + if (text.isEmpty()) 0f else CHAR_DP * min(text.length, 6)
-        return base * scalePercent / 100f
+    /** Width of one compact chip: its content plus the inset from the outer end of the pill. */
+    fun chipWidthDp(c: ChipSpec, scalePercent: Int, pillHeightDp: Float): Float {
+        if (c.empty) return 0f
+        val k = scalePercent / 100f
+        var content = 0f
+        if (c.icon) content += IslandMetrics.ICON_DP
+        if (c.chars > 0) {
+            if (content > 0f) content += IslandMetrics.ICON_TEXT_GAP_DP
+            content += IslandMetrics.CHAR_DP * min(c.chars, IslandMetrics.MAX_CHARS)
+        }
+        if (c.wave) {
+            if (content > 0f) content += IslandMetrics.ICON_TEXT_GAP_DP
+            content += IslandMetrics.WAVE_DP
+        }
+        if (c.ring) {
+            if (content > 0f) content += IslandMetrics.ICON_TEXT_GAP_DP
+            content += IslandMetrics.RING_DP
+        }
+        content *= k
+        val inset = if (c.icon) max(4f, (pillHeightDp - IslandMetrics.ICON_DP * k) / 2f) else IslandMetrics.TEXT_INSET_DP
+        return inset + content
     }
 
-    /** Both sides use the wider chip so the camera stays centred in the pill. */
-    fun collapsedWidthDp(layout: IslandLayout, leftChipDp: Float, rightChipDp: Float): Float =
-        layout.gapDp + 2 * max(leftChipDp, rightChipDp)
-
     fun expandedWidthDp(screenWidthDp: Float, scalePercent: Int): Float =
-        min(screenWidthDp - 24f, 360f * scalePercent / 100f)
+        min(screenWidthDp - 2 * IslandMetrics.CARD_MARGIN_DP, IslandMetrics.CARD_MAX_DP * scalePercent / 100f)
+
+    private fun hasText(s: String) = s.isNotBlank()
+
+    /** Messages and notification peeks show the app name on the title line instead of a line of its own. */
+    fun subtitleOnTitleLine(a: IslandActivity): Boolean =
+        a.kind == IslandKind.MESSAGE || a.kind == IslandKind.NOTIFICATION
+
+    /** Height of a row with an icon and up to three text lines, used by live, navigation and notification cards. */
+    fun richTextRowDp(a: IslandActivity): Float {
+        var text = IslandMetrics.TITLE_H_DP
+        if (hasText(a.subtitle) && !subtitleOnTitleLine(a)) text += IslandMetrics.SUB_H_DP
+        if (hasText(a.body)) text += IslandMetrics.BODY2_H_DP
+        return max(IslandMetrics.RICH_MIN_ROW_DP, text)
+    }
 
     /** Height of the body under the camera row in the expanded state. */
     fun expandedBodyDp(a: IslandActivity): Float {
-        var h = 12f + 22f + 12f
-        if (a.subtitle.isNotEmpty()) h += 18f
-        if (a.progress != null) h += 16f
-        if (a.actions.isNotEmpty()) h += 52f
-        return h
+        val top = IslandMetrics.BODY_TOP_DP
+        val bottom = IslandMetrics.BODY_BOTTOM_DP
+        return when (a.kind) {
+            IslandKind.MEDIA -> {
+                var h = top + IslandMetrics.TITLE_H_DP + IslandMetrics.SUB_H_DP + IslandMetrics.GAP_DP
+                if ((a.media?.durationMs ?: 0L) > 0L) h += IslandMetrics.PROGRESS_H_DP
+                if (a.actions.isNotEmpty()) h += IslandMetrics.CONTROLS_H_DP
+                h + bottom
+            }
+            IslandKind.TIMER, IslandKind.ALARM -> top + IslandMetrics.TIME_ROW_H_DP + bottom
+            IslandKind.CALL -> {
+                var h = top + IslandMetrics.TITLE_H_DP + IslandMetrics.SUB_H_DP
+                if (a.actions.isNotEmpty()) h += IslandMetrics.CALL_GAP_DP + IslandMetrics.ACTION_ROW_H_DP
+                h + bottom
+            }
+            else -> {
+                var h = top + richTextRowDp(a)
+                if (a.progress != null) h += IslandMetrics.BAR_H_DP
+                if (a.actions.isNotEmpty()) h += IslandMetrics.ACTION_ROW_H_DP
+                h + bottom
+            }
+        }
     }
+
+    /** Height of the body of a message or notification peek. */
+    fun alertBodyDp(a: IslandActivity): Float =
+        IslandMetrics.BODY_TOP_DP + richTextRowDp(a) + IslandMetrics.BODY_BOTTOM_DP
 
     /** Keeps a window of the given width inside the screen. */
     fun clampCenterShift(shiftDp: Float, windowWidthDp: Float, screenWidthDp: Float, marginDp: Float = 4f): Float {

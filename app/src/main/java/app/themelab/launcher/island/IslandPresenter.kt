@@ -6,14 +6,40 @@ import kotlin.math.min
 
 enum class PresentationKind { NONE, DOT, IDLE, COLLAPSED, ALERT, EXPANDED }
 
+/** What sits on one side of the camera in the compact pill. */
+data class ChipSpec(val icon: Boolean = false, val chars: Int = 0, val wave: Boolean = false, val ring: Boolean = false) {
+    val empty: Boolean get() = !icon && chars == 0 && !wave && !ring
+}
+
+object IslandChips {
+    /** Right of the camera when one activity is shown: its live value. */
+    fun trailing(a: IslandActivity, nowMs: Long): ChipSpec {
+        val clock = a.clock
+        return when {
+            a.kind == IslandKind.MEDIA -> ChipSpec(wave = true)
+            clock != null -> ChipSpec(chars = IslandFormat.clockChars(clock.valueMs(nowMs)))
+            a.compactText.isNotEmpty() -> ChipSpec(chars = min(a.compactText.length, IslandMetrics.MAX_CHARS))
+            a.progress != null -> ChipSpec(ring = true)
+            else -> ChipSpec()
+        }
+    }
+
+    /** Left of the camera when one activity is shown: its icon. */
+    fun leading(@Suppress("UNUSED_PARAMETER") a: IslandActivity): ChipSpec = ChipSpec(icon = true)
+
+    /** With two activities each side shows an icon and, when there is one, its live value. */
+    fun pair(a: IslandActivity, nowMs: Long): ChipSpec {
+        val t = trailing(a, nowMs)
+        return ChipSpec(icon = true, chars = t.chars, wave = t.wave, ring = t.ring)
+    }
+}
+
 /** Everything the overlay needs to draw one frame, and everything the window needs to size itself. */
 data class Presentation(
     val kind: PresentationKind,
     val widthDp: Float,
     val heightDp: Float,
     val centerShiftDp: Float,
-    /** Width of the area on each side of the camera in the top row. */
-    val sideDp: Float,
     val compact: CompactSlots,
     val alert: IslandActivity?,
     val focused: IslandActivity?,
@@ -21,9 +47,7 @@ data class Presentation(
     val count: Int,
 ) {
     companion object {
-        val NONE = Presentation(
-            PresentationKind.NONE, 0f, 0f, 0f, 0f, CompactSlots(null, null, 0), null, null, 0, 0,
-        )
+        val NONE = Presentation(PresentationKind.NONE, 0f, 0f, 0f, CompactSlots(null, null, 0), null, null, 0, 0)
     }
 }
 
@@ -31,8 +55,8 @@ object IslandPresenter {
     /** Touch target of the small dot that stands in for a hidden island. */
     const val DOT_DP = 28f
     const val IDLE_SIDE_DP = 14f
-    const val ALERT_BODY_DP = 40f
-    const val ALERT_WIDTH_DP = 260f
+    const val SYSTEM_ALERT_BODY_DP = 40f
+    const val SYSTEM_ALERT_WIDTH_DP = 260f
     const val DOTS_ROW_DP = 14f
 
     fun present(
@@ -41,18 +65,18 @@ object IslandPresenter {
         layout: IslandLayout,
         screenWidthDp: Float,
         visible: Boolean,
+        nowMs: Long = 0L,
+        calibrating: Boolean = false,
     ): Presentation {
-        val ordered = IslandStack.ordered(ui.activities)
-        val alert = IslandStack.alert(ui.activities)
+        val shown = ui.activities.filter { IslandStack.allowed(it, s) }
+        val ordered = IslandStack.ordered(shown)
+        val alert = IslandStack.alert(shown)
         val compact = IslandStack.compact(ordered)
         val focusIndex = IslandStack.clampFocus(ui.focus, ordered.size)
         val focused = ordered.getOrNull(focusIndex)
-        val two = ordered.size >= 2
-        val leftText = if (two) compact.left?.compactText.orEmpty() else ""
-        val rightText = compact.right?.compactText.orEmpty()
-        val side = max(IslandGeometry.chipWidthDp(leftText, s.scale), IslandGeometry.chipWidthDp(rightText, s.scale))
         val kind = when {
             !visible -> PresentationKind.NONE
+            calibrating -> PresentationKind.IDLE
             alert != null -> PresentationKind.ALERT
             ui.mode == IslandMode.HIDDEN -> if (ordered.isNotEmpty()) PresentationKind.DOT else PresentationKind.NONE
             ui.mode == IslandMode.EXPANDED && focused != null -> PresentationKind.EXPANDED
@@ -60,12 +84,11 @@ object IslandPresenter {
             s.idlePill -> PresentationKind.IDLE
             else -> PresentationKind.NONE
         }
-        fun base(
-            width: Float,
-            height: Float,
-            shift: Float,
-            sideDp: Float,
-        ) = Presentation(kind, width, height, shift, sideDp, compact, alert, focused, focusIndex, ordered.size)
+        val pillH = layout.pillHeightDp
+        fun chipW(c: ChipSpec) = IslandGeometry.chipWidthDp(c, s.scale, pillH)
+        fun base(width: Float, height: Float, shift: Float) =
+            Presentation(kind, width, height, shift, compact, alert, focused, focusIndex, ordered.size)
+        fun shifted(width: Float) = IslandGeometry.clampCenterShift(layout.centerShiftDp, width, screenWidthDp)
 
         return when (kind) {
             PresentationKind.NONE -> Presentation.NONE
@@ -74,25 +97,36 @@ object IslandPresenter {
                 IslandGeometry.clampCenterShift(
                     layout.centerShiftDp + layout.gapDp / 2f + DOT_DP / 2f + 2f, DOT_DP, screenWidthDp,
                 ),
-                0f,
             )
             PresentationKind.IDLE -> {
                 val w = layout.gapDp + 2 * IDLE_SIDE_DP
-                base(w, layout.pillHeightDp, IslandGeometry.clampCenterShift(layout.centerShiftDp, w, screenWidthDp), IDLE_SIDE_DP)
+                base(w, pillH, shifted(w))
             }
             PresentationKind.COLLAPSED -> {
-                val w = layout.gapDp + 2 * side
-                base(w, layout.pillHeightDp, IslandGeometry.clampCenterShift(layout.centerShiftDp, w, screenWidthDp), side)
+                val left = compact.left
+                val right = compact.right
+                val two = ordered.size >= 2
+                val l = if (left == null) ChipSpec() else if (two) IslandChips.pair(left, nowMs) else IslandChips.leading(left)
+                val r = if (right == null) ChipSpec() else if (two) IslandChips.pair(right, nowMs) else IslandChips.trailing(right, nowMs)
+                val w = layout.gapDp + 2 * max(chipW(l), chipW(r))
+                base(w, pillH, shifted(w))
             }
             PresentationKind.ALERT -> {
-                val alertSide = max(IslandGeometry.chipWidthDp("", s.scale), IslandGeometry.chipWidthDp(alert?.compactText.orEmpty(), s.scale))
-                val w = max(layout.gapDp + 2 * alertSide, min(IslandGeometry.expandedWidthDp(screenWidthDp, s.scale), ALERT_WIDTH_DP * s.scale / 100f))
-                base(w, layout.pillHeightDp + ALERT_BODY_DP, IslandGeometry.clampCenterShift(layout.centerShiftDp, w, screenWidthDp), alertSide)
+                val a = alert!!
+                val rich = a.kind == IslandKind.MESSAGE || a.kind == IslandKind.NOTIFICATION
+                val card = IslandGeometry.expandedWidthDp(screenWidthDp, s.scale)
+                if (rich) {
+                    base(card, pillH + IslandGeometry.alertBodyDp(a), 0f)
+                } else {
+                    val side = max(chipW(ChipSpec(icon = true)), chipW(IslandChips.trailing(a, nowMs)))
+                    val w = max(layout.gapDp + 2 * side, min(card, SYSTEM_ALERT_WIDTH_DP * s.scale / 100f))
+                    base(w, pillH + SYSTEM_ALERT_BODY_DP, shifted(w))
+                }
             }
             PresentationKind.EXPANDED -> {
                 val w = IslandGeometry.expandedWidthDp(screenWidthDp, s.scale)
                 val body = IslandGeometry.expandedBodyDp(focused!!) + if (ordered.size > 1) DOTS_ROW_DP else 0f
-                base(w, layout.pillHeightDp + body, 0f, side)
+                base(w, pillH + body, 0f)
             }
         }
     }

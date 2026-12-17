@@ -1,13 +1,62 @@
 package app.themelab.launcher.island
 
-enum class Glyph { BOLT, NOTE, TIMER, PHONE, BELL, PLAY, PAUSE, NEXT, PREV, STOP, DOT }
+import java.util.Locale
+
+enum class Glyph { BOLT, NOTE, TIMER, PHONE, BELL, PLAY, PAUSE, NEXT, PREV, STOP, DOT, MESSAGE, NAV, CLOSE, CHECK, PLUS, HANGUP }
 
 /** Higher priority wins the island. Calls beat everything. */
 enum class IslandKind(val priority: Int) {
-    CALL(70), TIMER(60), LIVE(50), MEDIA(40), NOTIFICATION(30), SYSTEM(20), CHARGING(10)
+    CALL(70), ALARM(65), TIMER(60), NAVIGATION(55), LIVE(50), MEDIA(40), MESSAGE(35), NOTIFICATION(30), SYSTEM(20), CHARGING(10)
 }
 
-data class IslandAction(val id: String, val glyph: Glyph, val label: String)
+enum class ActionStyle { NORMAL, POSITIVE, NEGATIVE }
+
+data class IslandAction(
+    val id: String,
+    val glyph: Glyph,
+    val label: String,
+    val style: ActionStyle = ActionStyle.NORMAL,
+    /** Draw the label as a text button instead of a round glyph button. */
+    val text: Boolean = false,
+)
+
+/**
+ * A clock the island draws by itself from the wall clock, so a running timer needs no update every second.
+ * [baseMs] is the end of a count-down and the start of a count-up (System.currentTimeMillis()).
+ */
+data class ClockSpec(
+    val baseMs: Long,
+    val countDown: Boolean,
+    val running: Boolean = true,
+    /** Shown while the clock is stopped. */
+    val frozenMs: Long = 0L,
+) {
+    fun valueMs(nowMs: Long): Long = when {
+        !running -> frozenMs.coerceAtLeast(0L)
+        countDown -> (baseMs - nowMs).coerceAtLeast(0L)
+        else -> (nowMs - baseMs).coerceAtLeast(0L)
+    }
+}
+
+/** Playback progress that the island advances by itself. [updatedAt] is SystemClock.elapsedRealtime(). */
+data class MediaSpec(
+    val playing: Boolean,
+    val positionMs: Long,
+    val durationMs: Long,
+    val speed: Float,
+    val updatedAt: Long,
+    /** The player accepts a jump to a position (PlaybackState.ACTION_SEEK_TO). */
+    val seekable: Boolean = false,
+) {
+    fun positionAt(nowElapsed: Long): Long {
+        val moved = if (playing) ((nowElapsed - updatedAt) * speed).toLong() else 0L
+        val p = (positionMs + moved).coerceAtLeast(0L)
+        return if (durationMs > 0L) p.coerceAtMost(durationMs) else p
+    }
+
+    fun fractionAt(nowElapsed: Long): Float? =
+        if (durationMs > 0L) positionAt(nowElapsed).toFloat() / durationMs else null
+}
 
 data class IslandActivity(
     val id: String,
@@ -15,14 +64,26 @@ data class IslandActivity(
     val glyph: Glyph,
     val title: String,
     val subtitle: String = "",
-    /** Short text shown beside the camera in the compact state, for example 12:34 or 82%. */
+    /** Longer text such as a message; the card shows up to two lines of it. */
+    val body: String = "",
+    /** Short text shown beside the camera in the compact state, for example 82%. */
     val compactText: String = "",
     val progress: Float? = null,
     val actions: List<IslandAction> = emptyList(),
-    /** More than 0 makes this a short-lived alert (charging, silent mode) that auto-dismisses. */
+    /** More than 0 makes this a short-lived alert (charging, a message) that dismisses itself. */
     val transientMs: Long = 0L,
     val postedAt: Long = 0L,
     val pkg: String? = null,
+    val clock: ClockSpec? = null,
+    val media: MediaSpec? = null,
+    /** ARGB accent colour; 0 means the default for the kind. */
+    val accent: Int = 0,
+    /** Changes when the picture for this activity changes, so the overlay loads it again. */
+    val artVersion: Int = 0,
+    /** Opens the card when the activity first appears, for example an incoming call. */
+    val autoExpand: Boolean = false,
+    /** A persistent activity that removes itself after this long, used by previews. */
+    val lifetimeMs: Long = 0L,
 )
 
 enum class IslandMode { COLLAPSED, EXPANDED, HIDDEN }
@@ -46,4 +107,45 @@ data class IslandSettings(
     /** Extra clearance on each side of the camera hole, in dp. */
     val gap: Int = 4,
     val scale: Int = 100,
+    /** Use the camera rectangle exactly as Android reports it, without the correction for padded rectangles. */
+    val rawCutout: Boolean = false,
+    val showTimers: Boolean = true,
+    val showMessages: Boolean = true,
+    val showCalls: Boolean = true,
+    val showMedia: Boolean = true,
+    val showLive: Boolean = true,
+    /** Ongoing downloads and uploads. Off by default: they run for long and would hold the island. */
+    val showProgress: Boolean = false,
+    /** Every other notification, as a short peek. Off by default. */
+    val showOther: Boolean = false,
+    /** Apps that never show on the island. */
+    val blocked: Set<String> = emptySet(),
+    /** Apps whose ongoing notifications always become live activities. */
+    val liveApps: Set<String> = emptySet(),
 )
+
+object IslandFormat {
+    /** 4:05, or 1:02:03 from one hour on. Digits are always ASCII. */
+    fun clock(ms: Long): String {
+        val total = ms.coerceAtLeast(0L) / 1000L
+        val h = total / 3600L
+        val m = total % 3600L / 60L
+        val s = total % 60L
+        return if (h > 0L) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
+    }
+
+    /** Characters to reserve for a clock, so the pill keeps its width while the clock ticks. */
+    fun clockChars(ms: Long): Int = if (ms >= 3_600_000L) 7 else 5
+
+    private val CLOCK_TEXT = Regex("(?<!\\d)(?:(\\d{1,2}):)?(\\d{1,2}):(\\d{2})(?!\\d)")
+
+    /** Reads 3:12 or 1:02:03 out of a text, in milliseconds; null when the text holds no clock. */
+    fun parseClock(text: String): Long? {
+        val m = CLOCK_TEXT.find(text) ?: return null
+        val h = m.groupValues[1].toLongOrNull() ?: 0L
+        val min = m.groupValues[2].toLong()
+        val sec = m.groupValues[3].toLong()
+        if (sec >= 60L || (h > 0L && min >= 60L)) return null
+        return ((h * 60L + min) * 60L + sec) * 1000L
+    }
+}

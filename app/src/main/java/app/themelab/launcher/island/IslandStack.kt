@@ -5,6 +5,20 @@ data class CompactSlots(val left: IslandActivity?, val right: IslandActivity?, v
 /** Pure selection logic: which activities the island shows and where. */
 object IslandStack {
 
+    /** Whether the settings let this activity onto the island. */
+    fun allowed(a: IslandActivity, s: IslandSettings): Boolean {
+        if (a.pkg != null && a.pkg in s.blocked) return false
+        return when (a.kind) {
+            IslandKind.TIMER, IslandKind.ALARM -> s.showTimers
+            IslandKind.MESSAGE -> s.showMessages
+            IslandKind.CALL -> s.showCalls
+            IslandKind.MEDIA -> s.showMedia
+            IslandKind.NAVIGATION, IslandKind.LIVE -> s.showLive
+            IslandKind.NOTIFICATION -> s.showOther
+            IslandKind.SYSTEM, IslandKind.CHARGING -> true
+        }
+    }
+
     /** Persistent activities, highest priority first, newest first within a priority. */
     fun ordered(all: List<IslandActivity>): List<IslandActivity> =
         all.filter { it.transientMs == 0L }

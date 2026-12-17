@@ -4,23 +4,43 @@ package app.themelab.launcher.island
 object IslandSettingsCodec {
     private const val HEADER = "themelab-island v1"
 
+    /** 2: the camera placement was reworked, so offsets saved by older builds no longer fit and are reset. */
+    private const val LAYOUT_REV = 2
+
+    private fun flag(b: Boolean) = if (b) 1 else 0
+
     fun encode(s: IslandSettings): String = buildString {
         appendLine(HEADER)
-        appendLine("enabled=${if (s.enabled) 1 else 0}")
-        appendLine("idle=${if (s.idlePill) 1 else 0}")
-        appendLine("demo=${if (s.demo) 1 else 0}")
-        appendLine("haptics=${if (s.haptics) 1 else 0}")
+        appendLine("layoutRev=$LAYOUT_REV")
+        appendLine("enabled=${flag(s.enabled)}")
+        appendLine("idle=${flag(s.idlePill)}")
+        appendLine("demo=${flag(s.demo)}")
+        appendLine("haptics=${flag(s.haptics)}")
         appendLine("anchor=${s.anchor.name}")
         appendLine("offsetX=${s.offsetX}")
         appendLine("offsetY=${s.offsetY}")
         appendLine("gap=${s.gap}")
         appendLine("scale=${s.scale}")
+        appendLine("rawCutout=${flag(s.rawCutout)}")
+        appendLine("timers=${flag(s.showTimers)}")
+        appendLine("messages=${flag(s.showMessages)}")
+        appendLine("calls=${flag(s.showCalls)}")
+        appendLine("media=${flag(s.showMedia)}")
+        appendLine("live=${flag(s.showLive)}")
+        appendLine("progress=${flag(s.showProgress)}")
+        appendLine("other=${flag(s.showOther)}")
+        appendLine("blocked=${s.blocked.sorted().joinToString(",")}")
+        appendLine("liveApps=${s.liveApps.sorted().joinToString(",")}")
     }
+
+    private fun packages(value: String): Set<String> =
+        value.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
     fun decode(text: String): IslandSettings? {
         val lines = text.lines()
         if (lines.firstOrNull()?.trim() != HEADER) return null
         var s = IslandSettings()
+        var rev = 1
         for (line in lines.drop(1)) {
             val eq = line.indexOf('=')
             if (eq <= 0) continue
@@ -28,6 +48,7 @@ object IslandSettingsCodec {
             val value = line.substring(eq + 1).trim()
             val n = value.toIntOrNull()
             s = when (key) {
+                "layoutRev" -> { rev = n ?: 1; s }
                 "enabled" -> s.copy(enabled = value == "1")
                 "idle" -> s.copy(idlePill = value == "1")
                 "demo" -> s.copy(demo = value == "1")
@@ -37,9 +58,19 @@ object IslandSettingsCodec {
                 "offsetY" -> n?.let { s.copy(offsetY = it.coerceIn(-60, 60)) } ?: s
                 "gap" -> n?.let { s.copy(gap = it.coerceIn(0, 24)) } ?: s
                 "scale" -> n?.let { s.copy(scale = it.coerceIn(70, 150)) } ?: s
+                "rawCutout" -> s.copy(rawCutout = value == "1")
+                "timers" -> s.copy(showTimers = value != "0")
+                "messages" -> s.copy(showMessages = value != "0")
+                "calls" -> s.copy(showCalls = value != "0")
+                "media" -> s.copy(showMedia = value != "0")
+                "live" -> s.copy(showLive = value != "0")
+                "progress" -> s.copy(showProgress = value == "1")
+                "other" -> s.copy(showOther = value == "1")
+                "blocked" -> s.copy(blocked = packages(value))
+                "liveApps" -> s.copy(liveApps = packages(value))
                 else -> s
             }
         }
-        return s
+        return if (rev < LAYOUT_REV) s.copy(offsetX = 0, offsetY = 0) else s
     }
 }
