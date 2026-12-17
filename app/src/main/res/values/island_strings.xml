@@ -2,4 +2,5 @@
 <resources>
     <string name="island_service_label">ThemeLab Dynamic Island</string>
     <string name="island_service_desc">Draws the Dynamic Island around your camera. It does not read what is on your screen.</string>
+    <string name="island_listener_label">ThemeLab Dynamic Island</string>
 </resources>

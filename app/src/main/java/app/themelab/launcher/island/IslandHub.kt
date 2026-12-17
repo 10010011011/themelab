@@ -4,23 +4,35 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+
+/** Runs island actions and opens activities for the source that owns them. Return true when handled. */
+interface IslandHandler {
+    fun onAction(activityId: String, actionId: String): Boolean = false
+    fun onOpen(activity: IslandActivity): Boolean = false
+}
 
 /** Process-wide island state. Sources post activities; the overlay and the settings screen observe. */
 object IslandHub {
+    private const val TAG = "ThemeLabIsland"
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val expiry = HashMap<String, Runnable>()
+    private val handlers = CopyOnWriteArrayList<IslandHandler>()
     private val settingsFlow = MutableStateFlow(IslandSettings())
     private val uiFlow = MutableStateFlow(IslandUiState())
     private val screenFlow = MutableStateFlow("Screen not measured yet")
+    private val calibratingFlow = MutableStateFlow(false)
+    private val diagFlow = MutableStateFlow<List<String>>(emptyList())
+    private val listenerFlow = MutableStateFlow(false)
     private var file: File? = null
-    private var actionHandler: ((String, String) -> Unit)? = null
 
     val settings: StateFlow<IslandSettings> = settingsFlow.asStateFlow()
     val ui: StateFlow<IslandUiState> = uiFlow.asStateFlow()
@@ -28,16 +40,40 @@ object IslandHub {
     /** What the window manager reported about the camera and the pill, shown in the settings screen. */
     val screenInfo: StateFlow<String> = screenFlow.asStateFlow()
 
+    /** While true the island shows a light pill so the camera hole can be lined up with it. */
+    val calibrating: StateFlow<Boolean> = calibratingFlow.asStateFlow()
+
+    /** The last few decisions about notifications, newest first, for the settings screen. */
+    val diag: StateFlow<List<String>> = diagFlow.asStateFlow()
+
+    /** True while the notification listener is connected. */
+    val listenerConnected: StateFlow<Boolean> = listenerFlow.asStateFlow()
+
     @Synchronized
     fun init(context: Context) {
         if (file != null) return
         val f = File(context.applicationContext.filesDir, "island.txt")
         file = f
         runCatching { IslandSettingsCodec.decode(f.readText()) }.getOrNull()?.let { settingsFlow.value = it }
+        handlers.add(IslandSamples)
     }
 
     fun setScreenInfo(text: String) {
         screenFlow.value = text
+    }
+
+    fun setCalibrating(on: Boolean) {
+        calibratingFlow.value = on
+    }
+
+    fun setListenerConnected(on: Boolean) {
+        listenerFlow.value = on
+    }
+
+    /** Notes a decision in the log and in the list shown in the settings screen. */
+    fun log(line: String) {
+        Log.i(TAG, line)
+        diagFlow.update { (listOf(line) + it).take(10) }
     }
 
     fun updateSettings(transform: (IslandSettings) -> IslandSettings) {
@@ -57,16 +93,24 @@ object IslandHub {
     fun post(activity: IslandActivity) = onMain {
         val posted = if (activity.postedAt == 0L) activity.copy(postedAt = SystemClock.elapsedRealtime()) else activity
         uiFlow.update { s ->
-            val rest = s.activities.filter { it.id != posted.id }
+            val isNew = s.activities.none { it.id == posted.id }
+            val all = s.activities.filter { it.id != posted.id } + posted
+            var mode = s.mode
+            var focus = s.focus
             // A call always brings a hidden island back.
-            val mode = if (posted.kind == IslandKind.CALL && s.mode == IslandMode.HIDDEN) IslandMode.COLLAPSED else s.mode
-            s.copy(activities = rest + posted, mode = mode)
+            if (posted.kind == IslandKind.CALL && mode == IslandMode.HIDDEN) mode = IslandMode.COLLAPSED
+            if (posted.autoExpand && isNew && posted.transientMs == 0L) {
+                mode = IslandMode.EXPANDED
+                focus = IslandStack.ordered(all).indexOfFirst { it.id == posted.id }.coerceAtLeast(0)
+            }
+            s.copy(activities = all, mode = mode, focus = focus)
         }
         expiry.remove(posted.id)?.let { main.removeCallbacks(it) }
-        if (posted.transientMs > 0L) {
+        val life = if (posted.transientMs > 0L) posted.transientMs else posted.lifetimeMs
+        if (life > 0L) {
             val r = Runnable { remove(posted.id) }
             expiry[posted.id] = r
-            main.postDelayed(r, posted.transientMs)
+            main.postDelayed(r, life)
         }
     }
 
@@ -93,11 +137,18 @@ object IslandHub {
         }
     }
 
-    fun setActionHandler(handler: ((String, String) -> Unit)?) {
-        actionHandler = handler
+    fun addHandler(handler: IslandHandler) {
+        if (!handlers.contains(handler)) handlers.add(handler)
     }
 
-    fun performAction(activityId: String, actionId: String) {
-        actionHandler?.invoke(activityId, actionId)
+    fun removeHandler(handler: IslandHandler) {
+        handlers.remove(handler)
     }
+
+    fun performAction(activityId: String, actionId: String): Boolean =
+        handlers.any { h -> runCatching { h.onAction(activityId, actionId) }.getOrDefault(false) }
+
+    /** Lets the owner of an activity open it (a notification's own intent, a player's session). */
+    fun open(activity: IslandActivity): Boolean =
+        handlers.any { h -> runCatching { h.onOpen(activity) }.getOrDefault(false) }
 }
