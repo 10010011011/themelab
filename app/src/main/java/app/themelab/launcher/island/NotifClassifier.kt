@@ -177,7 +177,7 @@ object NotifClassifier {
             if (!s.showCalls) return skip("calls are off")
             return call(n, id, title, text)
         }
-        if (n.pkg in CLOCK_PKGS) return clockApp(n, s, id, title, text)
+        if (n.pkg in CLOCK_PKGS) return clockApp(n, s, id, title, text, recent)
         if (n.category == "navigation" && n.ongoing) {
             if (!s.showLive) return skip("live updates are off")
             return live(n, id, title, text, IslandKind.NAVIGATION)
@@ -251,7 +251,7 @@ object NotifClassifier {
         return show(a, routes, "call|${a.title}|$incoming")
     }
 
-    private fun clockApp(n: NotifSnapshot, s: IslandSettings, id: String, title: String, text: String): Verdict {
+    private fun clockApp(n: NotifSnapshot, s: IslandSettings, id: String, title: String, text: String, recent: Boolean): Verdict {
         val running = n.chrono && n.whenMs > 0L
         val low = "$title $text".lowercase()
         if (running || (n.ongoing && ("paused" in low || n.category == "stopwatch"))) {
@@ -260,10 +260,11 @@ object NotifClassifier {
         }
         if (n.category == "alarm") {
             if (!s.showTimers) return skip("timers are off")
+            if (title.isEmpty() && text.isEmpty() && n.buttons.isEmpty()) return skip("clock notification without text or buttons")
             val (actions, routes) = mapButtons(n.buttons, 2)
             val a = IslandActivity(
                 id = id, kind = IslandKind.ALARM, glyph = Glyph.BELL, title = title.ifEmpty { n.appLabel },
-                subtitle = text, actions = actions, pkg = n.pkg, accent = IslandColors.ORANGE, autoExpand = true,
+                subtitle = text, actions = actions, pkg = n.pkg, accent = IslandColors.ORANGE, autoExpand = recent,
             )
             return show(a, routes, "alarm|$title|$text")
         }
@@ -274,16 +275,23 @@ object NotifClassifier {
         val recording = RECORDER.containsMatchIn(n.pkg)
         val running = n.chrono && n.whenMs > 0L
         val frozen = if (running) null else IslandFormat.parseClock("$title $text")
+        // A clock app that offers Resume has stopped the clock; it shows the time as it was when it posted this.
+        val stopped = running && n.buttons.any { ButtonGlyphs.matches(it.title, "resume", "start", "play") }
         val clock = when {
+            stopped -> ClockSpec(
+                n.whenMs, n.chronoCountDown, running = false,
+                frozenMs = ClockSpec(n.whenMs, n.chronoCountDown).valueMs(n.postTimeMs),
+            )
             running -> ClockSpec(n.whenMs, n.chronoCountDown)
             frozen != null -> ClockSpec(0L, n.chronoCountDown, running = false, frozenMs = frozen)
             else -> null
         }
+        val fallback = if (n.pkg in CLOCK_PKGS) (if (n.chronoCountDown) "Timer" else "Stopwatch") else n.appLabel
         val sub = if (running && IslandFormat.parseClock(text) != null) n.appLabel else text.ifEmpty { n.appLabel }
         val (actions, routes) = mapButtons(n.buttons, 3)
         val a = IslandActivity(
             id = id, kind = IslandKind.TIMER, glyph = if (recording) Glyph.DOT else Glyph.TIMER,
-            title = if (recording) title.ifEmpty { "Recording" } else title.ifEmpty { n.appLabel },
+            title = if (recording) title.ifEmpty { "Recording" } else title.ifEmpty { fallback },
             subtitle = sub, compactText = if (clock == null) text.take(IslandMetrics.MAX_CHARS) else "",
             clock = clock, actions = actions, pkg = n.pkg,
             accent = if (recording) IslandColors.RED else IslandColors.ORANGE,

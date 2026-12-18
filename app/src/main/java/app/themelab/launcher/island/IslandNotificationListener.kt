@@ -11,11 +11,54 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Chronometer
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.os.BundleCompat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Reads the Chronometer out of a notification's custom views. Clock apps draw their timers and stopwatches
+ * there, not in the notification's extras, so without this a running timer would not be seen at all.
+ */
+internal object RemoteChrono {
+    class Found(val wallBaseMs: Long, val countDown: Boolean, val texts: List<String>)
+
+    fun find(context: Context, n: Notification): Found? {
+        val views = listOfNotNull(n.contentView, n.bigContentView, n.headsUpContentView)
+        for (rv in views) {
+            val found = runCatching {
+                val root = rv.apply(context, FrameLayout(context))
+                var chrono: Chronometer? = null
+                val texts = ArrayList<String>()
+                fun walk(v: View) {
+                    if (v is Chronometer) {
+                        if (chrono == null) chrono = v
+                    } else if (v is TextView) {
+                        val t = v.text?.toString()?.trim().orEmpty()
+                        if (t.isNotEmpty()) texts += t
+                    }
+                    if (v is ViewGroup) {
+                        for (i in 0 until v.childCount) walk(v.getChildAt(i))
+                    }
+                }
+                walk(root)
+                chrono?.let { c ->
+                    // The chronometer counts on the elapsed-realtime clock; the island uses the wall clock.
+                    val wall = System.currentTimeMillis() + (c.base - SystemClock.elapsedRealtime())
+                    Found(wall, c.isCountDown, texts.take(2))
+                }
+            }.getOrNull()
+            if (found != null) return found
+        }
+        return null
+    }
+}
 
 /** Copies what the island needs out of a StatusBarNotification into plain values for [NotifClassifier]. */
 internal object NotificationSnapshots {
@@ -23,6 +66,7 @@ internal object NotificationSnapshots {
         val n = sbn.notification
         val x = n.extras
         fun text(key: String): String? = x.getCharSequence(key)?.toString()
+        fun firstText(vararg v: String?): String? = v.firstOrNull { !it.isNullOrBlank() }
         val style = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()
         val messages = style?.messages.orEmpty().map { m ->
             NotifMessage(m.person?.name?.toString(), m.text?.toString().orEmpty(), m.timestamp)
@@ -31,20 +75,27 @@ internal object NotificationSnapshots {
             NotifButton(i, a.title?.toString().orEmpty(), a.remoteInputs?.any { it.allowFreeFormInput } == true)
         }
         val flags = n.flags
+        val ongoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0 || (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
         val template = text(Notification.EXTRA_TEMPLATE).orEmpty()
+        val extrasChrono = x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
+        val remote = if (!extrasChrono && (ongoing || n.category == Notification.CATEGORY_ALARM || n.category == "stopwatch")) {
+            RemoteChrono.find(context, n)
+        } else {
+            null
+        }
         return NotifSnapshot(
             key = sbn.key,
             pkg = sbn.packageName,
             appLabel = label(context, sbn.packageName),
             postTimeMs = sbn.postTime,
-            ongoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0 || (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0,
+            ongoing = ongoing,
             groupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0,
             category = n.category,
-            title = text(Notification.EXTRA_TITLE) ?: text(Notification.EXTRA_TITLE_BIG),
-            text = text(Notification.EXTRA_TEXT) ?: text(Notification.EXTRA_BIG_TEXT),
-            whenMs = n.`when`,
-            chrono = x.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER),
-            chronoCountDown = x.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
+            title = firstText(text(Notification.EXTRA_TITLE), text(Notification.EXTRA_TITLE_BIG), remote?.texts?.getOrNull(0)),
+            text = firstText(text(Notification.EXTRA_TEXT), text(Notification.EXTRA_BIG_TEXT), remote?.texts?.getOrNull(1)),
+            whenMs = remote?.wallBaseMs ?: n.`when`,
+            chrono = extrasChrono || remote != null,
+            chronoCountDown = remote?.countDown ?: x.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
             progress = x.getInt(Notification.EXTRA_PROGRESS),
             progressMax = x.getInt(Notification.EXTRA_PROGRESS_MAX),
             indeterminate = x.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
@@ -64,6 +115,15 @@ internal object NotificationSnapshots {
             importance = ranking?.importance ?: NotifSnapshot.UNKNOWN_IMPORTANCE,
             suppressed = ranking != null && !ranking.matchesInterruptionFilter(),
         )
+    }
+
+    /** A short description of how a notification is built, for the log when it has no text. */
+    fun structure(sbn: StatusBarNotification): String {
+        val n = sbn.notification
+        val keys = n.extras.keySet().map { it.removePrefix("android.") }.sorted().joinToString(",")
+        val views = listOf(n.contentView != null, n.bigContentView != null, n.headsUpContentView != null)
+            .joinToString("/") { if (it) "y" else "n" }
+        return "extras $keys; views $views; category ${n.category}; flags ${n.flags}".take(200)
     }
 
     private fun hasIntent(x: Bundle, key: String): Boolean =
@@ -152,6 +212,11 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
         try {
             val ranking = rankingMap?.let { m -> Ranking().takeIf { r -> m.getRanking(sbn.key, r) } }
             val snap = NotificationSnapshots.from(applicationContext, sbn, ranking)
+            if (snap.title.isNullOrBlank() && snap.text.isNullOrBlank() && !snap.chrono && !snap.mediaSession &&
+                !snap.groupSummary && snap.pkg != packageName && (snap.ongoing || snap.category == "alarm")
+            ) {
+                IslandHub.log("no text in ${snap.appLabel}: ${NotificationSnapshots.structure(sbn)}")
+            }
             val verdict = NotifClassifier.classify(
                 snap, IslandHub.settings.value, packageName, System.currentTimeMillis(), allowPeek = !seeding,
             )
