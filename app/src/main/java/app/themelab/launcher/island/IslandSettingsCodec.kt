@@ -21,6 +21,8 @@ object IslandSettingsCodec {
         appendLine("offsetY=${s.offsetY}")
         appendLine("gap=${s.gap}")
         appendLine("scale=${s.scale}")
+        appendLine("pillW=${s.pillW}")
+        appendLine("pillH=${s.pillH}")
         appendLine("rawCutout=${flag(s.rawCutout)}")
         appendLine("timers=${flag(s.showTimers)}")
         appendLine("messages=${flag(s.showMessages)}")
@@ -28,6 +30,7 @@ object IslandSettingsCodec {
         appendLine("media=${flag(s.showMedia)}")
         appendLine("live=${flag(s.showLive)}")
         appendLine("progress=${flag(s.showProgress)}")
+        appendLine("indicator=${flag(s.showIndicator)}")
         appendLine("other=${flag(s.showOther)}")
         appendLine("blocked=${s.blocked.sorted().joinToString(",")}")
         appendLine("liveApps=${s.liveApps.sorted().joinToString(",")}")
@@ -58,6 +61,8 @@ object IslandSettingsCodec {
                 "offsetY" -> n?.let { s.copy(offsetY = it.coerceIn(-60, 60)) } ?: s
                 "gap" -> n?.let { s.copy(gap = it.coerceIn(0, 24)) } ?: s
                 "scale" -> n?.let { s.copy(scale = it.coerceIn(70, 150)) } ?: s
+                "pillW" -> n?.let { s.copy(pillW = if (it > 0) it.coerceIn(IslandEdit.MIN_W, IslandEdit.MAX_W) else 0) } ?: s
+                "pillH" -> n?.let { s.copy(pillH = if (it > 0) it.coerceIn(IslandEdit.MIN_H, IslandEdit.MAX_H) else 0) } ?: s
                 "rawCutout" -> s.copy(rawCutout = value == "1")
                 "timers" -> s.copy(showTimers = value != "0")
                 "messages" -> s.copy(showMessages = value != "0")
@@ -65,6 +70,7 @@ object IslandSettingsCodec {
                 "media" -> s.copy(showMedia = value != "0")
                 "live" -> s.copy(showLive = value != "0")
                 "progress" -> s.copy(showProgress = value == "1")
+                "indicator" -> s.copy(showIndicator = value != "0")
                 "other" -> s.copy(showOther = value == "1")
                 "blocked" -> s.copy(blocked = packages(value))
                 "liveApps" -> s.copy(liveApps = packages(value))

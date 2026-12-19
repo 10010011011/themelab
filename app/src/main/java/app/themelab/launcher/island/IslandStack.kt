@@ -14,7 +14,7 @@ object IslandStack {
             IslandKind.CALL -> s.showCalls
             IslandKind.MEDIA -> s.showMedia
             IslandKind.NAVIGATION, IslandKind.LIVE -> s.showLive
-            IslandKind.NOTIFICATION -> s.showOther
+            IslandKind.NOTIFICATION -> if (a.id == NotifIndicator.ID) s.showIndicator else s.showOther
             IslandKind.SYSTEM, IslandKind.CHARGING -> true
         }
     }

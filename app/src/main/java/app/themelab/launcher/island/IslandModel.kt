@@ -107,6 +107,10 @@ data class IslandSettings(
     /** Extra clearance on each side of the camera hole, in dp. */
     val gap: Int = 4,
     val scale: Int = 100,
+    /** Width of the pill at rest in dp, set in the editor. 0 means automatic. */
+    val pillW: Int = 0,
+    /** Height of the pill in dp, set in the editor. 0 means automatic. */
+    val pillH: Int = 0,
     /** Use the camera rectangle exactly as Android reports it, without the correction for padded rectangles. */
     val rawCutout: Boolean = false,
     val showTimers: Boolean = true,
@@ -116,7 +120,9 @@ data class IslandSettings(
     val showLive: Boolean = true,
     /** Ongoing downloads and uploads. Off by default: they run for long and would hold the island. */
     val showProgress: Boolean = false,
-    /** Every other notification, as a short peek. Off by default. */
+    /** A small marker on the island while ordinary notifications wait, instead of their text. */
+    val showIndicator: Boolean = true,
+    /** Every other notification, as a short peek with its text. Off by default. */
     val showOther: Boolean = false,
     /** Apps that never show on the island. */
     val blocked: Set<String> = emptySet(),
