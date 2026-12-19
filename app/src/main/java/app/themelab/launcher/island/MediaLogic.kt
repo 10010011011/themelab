@@ -21,6 +21,8 @@ data class SessionInfo(
     /** SystemClock.elapsedRealtime() when the session last played. */
     val lastActive: Long,
     val appLabel: String = "",
+    /** SystemClock.elapsedRealtime() when the state last changed; 0 when unknown. */
+    val stateSince: Long = 0L,
 )
 
 object MediaLogic {
@@ -28,7 +30,11 @@ object MediaLogic {
     const val PAUSED_GRACE_MS = 45_000L
     const val ID = "media"
 
+    /** Buffering, skipping and the like pass in seconds; one that lasts this long belongs to a player that died in the middle of it. */
+    const val TRANSIENT_STATE_MS = 30_000L
+
     private const val STATE_PAUSED = 2
+    private const val STATE_PLAYING = 3
     private const val ACTION_PREVIOUS = 16L
     private const val ACTION_NEXT = 32L
     private const val ACTION_SEEK_TO = 256L
@@ -36,9 +42,20 @@ object MediaLogic {
     /** Playing, fast-forwarding, rewinding, buffering to play, or skipping. */
     fun isPlaying(state: Int): Boolean = state == 3 || state == 4 || state == 5 || state == 6 || state in 9..11
 
+    /** Really playing: the playing state, or a passing state (buffering, skipping) that began recently. */
+    fun isLive(s: SessionInfo, nowElapsed: Long): Boolean =
+        isPlaying(s.state) && (s.state == STATE_PLAYING || s.stateSince <= 0L || nowElapsed - s.stateSince <= TRANSIENT_STATE_MS)
+
+    /** When the choice must be made again although nothing has happened: a pause grace or a passing state running out. Null for a player that plays. */
+    fun wakeInMs(s: SessionInfo, nowElapsed: Long, graceMs: Long = PAUSED_GRACE_MS): Long? = when {
+        s.state == STATE_PLAYING -> null
+        isPlaying(s.state) -> if (s.stateSince <= 0L) null else (TRANSIENT_STATE_MS - (nowElapsed - s.stateSince)).coerceAtLeast(0L)
+        else -> (graceMs - (nowElapsed - s.lastActive)).coerceAtLeast(0L)
+    }
+
     /** The session the island shows: the one that played last; a paused one only for a short while. */
     fun choose(sessions: List<SessionInfo>, nowElapsed: Long, graceMs: Long = PAUSED_GRACE_MS): SessionInfo? {
-        sessions.filter { isPlaying(it.state) }.maxByOrNull { it.lastActive }?.let { return it }
+        sessions.filter { isLive(it, nowElapsed) }.maxByOrNull { it.lastActive }?.let { return it }
         return sessions
             .filter { it.state == STATE_PAUSED && nowElapsed - it.lastActive <= graceMs }
             .maxByOrNull { it.lastActive }

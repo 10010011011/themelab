@@ -1,7 +1,10 @@
 package app.themelab.launcher.island
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadata
@@ -13,6 +16,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -36,8 +40,17 @@ class MediaSource(private val context: Context, private val listener: ComponentN
     private var started = false
     private val reevaluate = Runnable { publish() }
 
+    // Handler timers do not run while the phone sleeps, so a pause that ran out in the meantime is noticed when the screen comes on.
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+            publish()
+        }
+    }
+
     private inner class Tracked(val controller: MediaController) : MediaController.Callback() {
         var lastActive = 0L
+        var stateSince = 0L
+        private var lastState = -1
         private var wasPlaying = false
 
         fun begin() {
@@ -51,7 +64,12 @@ class MediaSource(private val context: Context, private val listener: ComponentN
 
         /** Remembers when this session last played, also at the moment it pauses, so the pause grace starts then. */
         fun note(state: PlaybackState?) {
-            val playing = MediaLogic.isPlaying(state?.state ?: PlaybackState.STATE_NONE)
+            val code = state?.state ?: PlaybackState.STATE_NONE
+            if (code != lastState) {
+                lastState = code
+                stateSince = SystemClock.elapsedRealtime()
+            }
+            val playing = MediaLogic.isPlaying(code)
             if (playing || wasPlaying) lastActive = SystemClock.elapsedRealtime()
             wasPlaying = playing
         }
@@ -74,6 +92,11 @@ class MediaSource(private val context: Context, private val listener: ComponentN
         if (started) return
         started = true
         IslandHub.addHandler(this)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(context, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         try {
             manager.addOnActiveSessionsChangedListener(this, listener, main)
             refresh(manager.getActiveSessions(listener))
@@ -87,6 +110,7 @@ class MediaSource(private val context: Context, private val listener: ComponentN
         started = false
         IslandHub.removeHandler(this)
         runCatching { manager.removeOnActiveSessionsChangedListener(this) }
+        runCatching { context.unregisterReceiver(screenReceiver) }
         tracked.values.forEach { it.end() }
         tracked.clear()
         main.removeCallbacks(reevaluate)
@@ -138,6 +162,7 @@ class MediaSource(private val context: Context, private val listener: ComponentN
             actions = st?.actions ?: 0L,
             lastActive = t.lastActive,
             appLabel = label(c.packageName),
+            stateSince = t.stateSince,
         )
     }
 
@@ -155,11 +180,8 @@ class MediaSource(private val context: Context, private val listener: ComponentN
         }
         val owner = infos.first { it.second === pick }.first
         chosen = owner.controller
-        if (!MediaLogic.isPlaying(pick.state)) {
-            // A paused player leaves the island after a short while.
-            val left = MediaLogic.PAUSED_GRACE_MS - (now - pick.lastActive)
-            main.postDelayed(reevaluate, max(left, 0L) + 500L)
-        }
+        // A paused player, or one stuck in a passing state, leaves the island after a short while.
+        MediaLogic.wakeInMs(pick, now)?.let { main.postDelayed(reevaluate, it + 500L) }
         loadArt(owner.controller, pick)
         IslandHub.post(MediaLogic.activity(pick, artVersion, accent))
     }

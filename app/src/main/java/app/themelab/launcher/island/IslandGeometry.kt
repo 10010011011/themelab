@@ -56,6 +56,8 @@ object IslandMetrics {
     const val TIME_ROW_H_DP = 56f
     const val RICH_MIN_ROW_DP = 44f
     const val RICH_ICON_DP = 40f
+    /** The album art (or the app icon) in the expanded music card. */
+    const val MEDIA_ART_DP = 56f
     const val CALL_GAP_DP = 8f
 }
 
@@ -171,7 +173,7 @@ object IslandGeometry {
         val bottom = IslandMetrics.BODY_BOTTOM_DP
         return when (a.kind) {
             IslandKind.MEDIA -> {
-                var h = top + IslandMetrics.TITLE_H_DP + IslandMetrics.SUB_H_DP + IslandMetrics.GAP_DP
+                var h = top + max(IslandMetrics.MEDIA_ART_DP, IslandMetrics.TITLE_H_DP + IslandMetrics.SUB_H_DP) + IslandMetrics.GAP_DP
                 if ((a.media?.durationMs ?: 0L) > 0L) h += IslandMetrics.PROGRESS_H_DP
                 if (a.actions.isNotEmpty()) h += IslandMetrics.CONTROLS_H_DP
                 h + bottom

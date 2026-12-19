@@ -35,6 +35,10 @@ object IslandStack {
         else -> CompactSlots(ordered[0], ordered[1], ordered.size - 2)
     }
 
+    /** A short-lived alert that is being expanded stays for a while as a normal activity, so its card can stay open. */
+    fun promoted(a: IslandActivity, lifetimeMs: Long): IslandActivity =
+        if (a.transientMs > 0L) a.copy(transientMs = 0L, lifetimeMs = lifetimeMs, autoExpand = false) else a
+
     fun clampFocus(focus: Int, count: Int): Int = if (count <= 0) 0 else focus.coerceIn(0, count - 1)
 
     fun cycle(focus: Int, delta: Int, count: Int): Int =

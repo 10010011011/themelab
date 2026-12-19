@@ -24,6 +24,7 @@ object IslandHub {
     private const val TAG = "ThemeLabIsland"
     private const val PREVIEW_KEY = "preview"
     private const val EDIT_TIMEOUT_MS = 300_000L
+    private const val EXPAND_ALERT_MS = 20_000L
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val expiry = HashMap<String, Runnable>()
@@ -173,6 +174,17 @@ object IslandHub {
     private fun publishIndicator() {
         val a = NotifIndicator.activity(indicator.values.toList())
         if (a == null) remove(NotifIndicator.ID) else post(a)
+    }
+
+    /** Expands an activity's card. A short-lived alert (a message peek) stays as a normal activity for a while so its card can stay open. */
+    fun expand(activity: IslandActivity) = onMain {
+        val a = IslandStack.promoted(activity, EXPAND_ALERT_MS)
+        if (a != activity) post(a)
+        val current = settingsFlow.value
+        uiFlow.update { s ->
+            val index = IslandStack.ordered(s.activities.filter { IslandStack.allowed(it, current) }).indexOfFirst { it.id == a.id }
+            s.copy(mode = IslandMode.EXPANDED, focus = index.coerceAtLeast(0))
+        }
     }
 
     fun setMode(mode: IslandMode) {
