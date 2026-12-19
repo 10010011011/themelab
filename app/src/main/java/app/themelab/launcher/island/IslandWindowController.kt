@@ -46,7 +46,12 @@ private data class ScreenInfo(
     val landscape: Boolean,
     val source: String,
     val statusBarPx: Int,
+    /** The cutout is the hole itself (read from the display's cutout path), so it needs no correction. */
+    val exact: Boolean = false,
 )
+
+/** Everything the hub publishes that the window reacts to. */
+private data class HubState(val ui: IslandUiState, val settings: IslandSettings, val calibrating: Boolean, val editing: Boolean)
 
 /**
  * Owns the island's overlay window. The window hugs the pill: it grows at once when the island
@@ -73,6 +78,8 @@ class IslandWindowController(private val service: AccessibilityService) {
     private var lastSettings = IslandSettings()
     private var lastCalibrating = false
     private var lastInfo = ""
+    private var lastEditing = false
+    private var editor: ComposeView? = null
 
     private var presentation by mutableStateOf(Presentation.NONE)
     private var layout by mutableStateOf(IslandGeometry.layout(null, 1080, 2.75f, IslandSettings()))
@@ -144,16 +151,20 @@ class IslandWindowController(private val service: AccessibilityService) {
         ringer.start()
         IslandHub.addHandler(demo)
 
+        // A stale "editing" flag from an earlier run must not open the editor by itself.
+        IslandHub.setEditing(false)
         job = scope.launch {
-            combine(IslandHub.ui, IslandHub.settings, IslandHub.calibrating) { ui, s, cal -> Triple(ui, s, cal) }
-                .collect { (ui, s, cal) ->
-                    handler.post {
-                        lastUi = ui
-                        lastSettings = s
-                        lastCalibrating = cal
-                        recompute()
-                    }
+            combine(IslandHub.ui, IslandHub.settings, IslandHub.calibrating, IslandHub.editing) { ui, s, cal, ed ->
+                HubState(ui, s, cal, ed)
+            }.collect { st ->
+                handler.post {
+                    lastUi = st.ui
+                    lastSettings = st.settings
+                    lastCalibrating = st.calibrating
+                    lastEditing = st.editing
+                    recompute()
                 }
+            }
         }
     }
 
@@ -171,6 +182,7 @@ class IslandWindowController(private val service: AccessibilityService) {
         demo.stop()
         IslandHub.removeHandler(demo)
         handler.removeCallbacksAndMessages(null)
+        hideEditor()
         view?.let { runCatching { wm.removeViewImmediate(it) } }
         view = null
         params = null
@@ -190,11 +202,22 @@ class IslandWindowController(private val service: AccessibilityService) {
         }
         val bounds = metrics.bounds
         val insets = metrics.windowInsets
-        val rect = insets.displayCutout?.boundingRectTop
-        val cutout = rect?.takeUnless { it.isEmpty }?.let { CutoutRect(it.left, it.top, it.right, it.bottom) }
         val statusBar = runCatching { insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top }.getOrDefault(0)
-        val source = if (cutout != null) "Android reports a camera cutout" else "Android reports no camera cutout"
-        return ScreenInfo(bounds.width(), dm.density, cutout, bounds.width() > bounds.height(), source, statusBar)
+        // The display's own cutout first (the way Smart Island reads it), with the real shape of the hole; the window insets are the fallback.
+        val display = runCatching { CutoutReader.fromDisplay(service, bounds.width(), dm.density) }
+            .onFailure { Log.w(TAG, "display cutout unavailable", it) }
+            .getOrNull()
+        val rect = insets.displayCutout?.boundingRectTop
+        val fromInsets = rect?.takeUnless { it.isEmpty }?.let { CutoutRect(it.left, it.top, it.right, it.bottom) }
+        val source = when {
+            display != null -> "Android reports a camera cutout (${display.source})"
+            fromInsets != null -> "Android reports a camera cutout (window insets)"
+            else -> "Android reports no camera cutout"
+        }
+        return ScreenInfo(
+            bounds.width(), dm.density, display?.rect ?: fromInsets, bounds.width() > bounds.height(), source, statusBar,
+            display?.exact == true,
+        )
     }
 
     private fun recompute() {
@@ -202,10 +225,10 @@ class IslandWindowController(private val service: AccessibilityService) {
         val s = lastSettings
         val screen = readScreen()
         val locked = keyguard?.isKeyguardLocked == true
-        val visible = s.enabled && !screen.landscape && !locked
+        val visible = s.enabled && !screen.landscape && !locked && !lastEditing
         if (s.enabled && s.demo) demo.start(service.packageName) else demo.stop()
 
-        val lay = IslandGeometry.layout(screen.cutout, screen.widthPx, screen.density, s)
+        val lay = IslandGeometry.layout(screen.cutout, screen.widthPx, screen.density, s, screen.exact)
         val p = IslandPresenter.present(
             lastUi, s, lay, screen.widthPx / screen.density, visible, System.currentTimeMillis(), lastCalibrating,
         )
@@ -220,6 +243,7 @@ class IslandWindowController(private val service: AccessibilityService) {
         calibrating = lastCalibrating
         presentation = p
         applyWindow(v, p, lay, screen.density)
+        syncEditor(screen)
     }
 
     private fun describe(screen: ScreenInfo, lay: IslandLayout, s: IslandSettings): String {
@@ -227,8 +251,9 @@ class IslandWindowController(private val service: AccessibilityService) {
         val hole = if (cut == null) {
             "no hole"
         } else {
-            val used = CutoutShape.hole(cut, screen.density, s.rawCutout)
-            val reported = "reported ${cut.width}x${cut.height} px at x ${cut.left} to ${cut.right}, y ${cut.top} to ${cut.bottom}"
+            val used = if (screen.exact) cut else CutoutShape.hole(cut, screen.density, s.rawCutout)
+            val reported = (if (screen.exact) "hole" else "reported") +
+                " ${cut.width}x${cut.height} px at x ${cut.left} to ${cut.right}, y ${cut.top} to ${cut.bottom}"
             if (used == cut) reported else "$reported; used ${used.width}x${used.height} px at y ${used.top} to ${used.bottom}"
         }
         val orientation = if (screen.landscape) "landscape, island hidden" else "portrait"
@@ -278,8 +303,77 @@ class IslandWindowController(private val service: AccessibilityService) {
         }
     }
 
+    /** Opens or closes the full-screen editor to match the hub's flag. */
+    private fun syncEditor(screen: ScreenInfo) {
+        if (lastEditing && screen.landscape) {
+            IslandHub.setEditing(false)
+        } else if (lastEditing && editor == null) {
+            showEditor(screen)
+        } else if (!lastEditing && editor != null) {
+            hideEditor()
+        }
+    }
+
+    /** The editor is a second window that covers the whole screen and takes every touch, which freezes what is behind it. */
+    private fun showEditor(screen: ScreenInfo) {
+        val density = screen.density
+        val cut = screen.cutout?.takeUnless { it.isEmpty }
+        val hole = cut?.let { if (screen.exact) it else CutoutShape.hole(it, density, lastSettings.rawCutout) }
+        val holeDp = hole?.let { EditorHole(it.centerX / density, it.centerY / density, it.width / density, it.height / density) }
+        val start = lastSettings
+        val cv = ComposeView(service).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                IslandEditor(
+                    start = start,
+                    screenWidthDp = screen.widthPx / density,
+                    hole = holeDp,
+                    layoutFor = { st -> IslandGeometry.layout(screen.cutout, screen.widthPx, density, st, screen.exact) },
+                    onSave = { e ->
+                        IslandHub.updateSettings { cur -> IslandEdit.apply(cur, e) }
+                        IslandHub.setEditing(false)
+                    },
+                    onCancel = { IslandHub.setEditing(false) },
+                )
+            }
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            title = "ThemeLabIslandEditor"
+        }
+        runCatching { wm.addView(cv, lp) }
+            .onSuccess { editor = cv }
+            .onFailure {
+                Log.w(TAG, "editor window failed", it)
+                IslandHub.setEditing(false)
+            }
+    }
+
+    private fun hideEditor() {
+        editor?.let { runCatching { wm.removeViewImmediate(it) } }
+        editor = null
+    }
+
     /** The owner of the activity opens it (a notification's own intent); otherwise the app is launched. */
     private fun open(a: IslandActivity) {
+        if (a.id == NotifIndicator.ID) {
+            // The marker only says that something waits. The notification shade is where it is read.
+            IslandHub.indicatorClear()
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+            return
+        }
         if (IslandHub.open(a)) return
         val pkg = a.pkg ?: return
         val intent = service.packageManager.getLaunchIntentForPackage(pkg) ?: return

@@ -150,6 +150,9 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
             IChip("Timer", false) { IslandSamples.post("timer") }
             IChip("Navigation", false) { IslandSamples.post("navigation") }
         }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IChip("Notification marker", false) { IslandHub.indicatorPreview(context.packageName) }
+        }
 
         IHeading("Notification access")
         Text(
@@ -182,7 +185,8 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
         IToggleRow("Music and video", s.showMedia) { v -> change { it.copy(showMedia = v) } }
         IToggleRow("Navigation and live updates", s.showLive) { v -> change { it.copy(showLive = v) } }
         IToggleRow("Downloads and uploads", s.showProgress) { v -> change { it.copy(showProgress = v) } }
-        IToggleRow("Every other notification", s.showOther) { v -> change { it.copy(showOther = v) } }
+        IToggleRow("Marker for other notifications", s.showIndicator) { v -> change { it.copy(showIndicator = v) } }
+        IToggleRow("Show the text of other notifications", s.showOther) { v -> change { it.copy(showOther = v) } }
         IHeading("Apps")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IChip("App rules (${s.blocked.size} blocked, ${s.liveApps.size} live)", false) { showApps = true }
@@ -204,6 +208,26 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
             listOf("Auto" to AnchorMode.AUTO, "Center" to AnchorMode.CENTER, "Left" to AnchorMode.LEFT, "Right" to AnchorMode.RIGHT),
             s.anchor,
         ) { v -> change { it.copy(anchor = v) } }
+        IHeading("Edit position and size")
+        if (serviceOn) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IChip("Open the editor", true) { IslandHub.setEditing(true) }
+            }
+            Text(
+                "Freezes the screen. Drag anywhere to move the island, set its width and height with two sliders, and nudge it 1 dp at a time.",
+                color = Color(0xFF8A8A8A),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        } else {
+            Text(
+                "Turn on the accessibility service above to open the editor.",
+                color = Color(0xFF8A8A8A),
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+            )
+        }
         IHeading("Placement guide")
         IChipRow(listOf("Guide on" to true, "Guide off" to false), guide) { v -> IslandHub.setCalibrating(v) }
         Text(
