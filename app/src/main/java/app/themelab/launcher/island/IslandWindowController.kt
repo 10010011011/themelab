@@ -80,6 +80,7 @@ class IslandWindowController(private val service: AccessibilityService) {
     private var lastInfo = ""
     private var lastEditing = false
     private var editor: ComposeView? = null
+    private var skipDismiss: String? = null
 
     private var presentation by mutableStateOf(Presentation.NONE)
     private var layout by mutableStateOf(IslandGeometry.layout(null, 1080, 2.75f, IslandSettings()))
@@ -97,7 +98,8 @@ class IslandWindowController(private val service: AccessibilityService) {
         onMode = { IslandHub.setMode(it) },
         onCycle = { IslandHub.cycle(it) },
         onAction = { id, action -> IslandHub.performAction(id, action) },
-        onDismiss = { IslandHub.remove(it) },
+        // A tapped alert is not dismissed: it expands and stays for a while.
+        onDismiss = { id -> if (id == skipDismiss) skipDismiss = null else IslandHub.remove(id) },
         onHaptic = {
             if (lastSettings.haptics) view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         },
@@ -368,6 +370,14 @@ class IslandWindowController(private val service: AccessibilityService) {
 
     /** The owner of the activity opens it (a notification's own intent); otherwise the app is launched. */
     private fun open(a: IslandActivity) {
+        // A tap on the pill or on a message peek expands the island first. Only a tap on the open card opens the app.
+        val kind = presentation.kind
+        val peek = a.kind == IslandKind.MESSAGE || a.kind == IslandKind.NOTIFICATION
+        if (kind == PresentationKind.COLLAPSED || (kind == PresentationKind.ALERT && peek)) {
+            if (kind == PresentationKind.ALERT) skipDismiss = a.id
+            IslandHub.expand(a)
+            return
+        }
         if (a.id == NotifIndicator.ID) {
             // The marker only says that something waits. The notification shade is where it is read.
             IslandHub.indicatorClear()

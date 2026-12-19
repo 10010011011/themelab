@@ -389,6 +389,24 @@ private fun Avatar(a: IslandActivity, size: Dp) {
     }
 }
 
+/** The album art as a rounded square; the player's icon when the track has no art. */
+@Composable
+private fun MediaArt(a: IslandActivity, size: Dp) {
+    val ctx = LocalContext.current
+    val art = remember(a.id, a.artVersion) { IslandPayloads.art(a.id) }
+    val app = remember(a.pkg) { a.pkg?.let { IslandPayloads.appIcon(ctx, it) } }
+    val pic = art ?: app
+    val shape = RoundedCornerShape(12.dp)
+    if (pic != null) {
+        Image(pic, null, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
+    } else {
+        val c = accentOf(a)
+        Box(Modifier.size(size).clip(shape).background(c.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+            GlyphIcon(a.glyph, c, Modifier.size(size * 0.5f))
+        }
+    }
+}
+
 @Composable
 private fun Waveform(color: Color, active: Boolean, scale: Float) {
     val w = (IslandMetrics.WAVE_DP * scale).dp
@@ -588,8 +606,17 @@ private fun MediaBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
     val m = a.media
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(IslandMetrics.BODY_TOP_DP.dp))
-        Line(a.title, 16f, FontWeight.SemiBold, Color.White, IslandMetrics.TITLE_H_DP)
-        Line(a.subtitle, 13f, FontWeight.Normal, Muted, IslandMetrics.SUB_H_DP)
+        Row(
+            Modifier.fillMaxWidth().height(max(IslandMetrics.MEDIA_ART_DP, IslandMetrics.TITLE_H_DP + IslandMetrics.SUB_H_DP).dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MediaArt(a, IslandMetrics.MEDIA_ART_DP.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Line(a.title, 16f, FontWeight.SemiBold, Color.White, IslandMetrics.TITLE_H_DP)
+                Line(a.subtitle, 13f, FontWeight.Normal, Muted, IslandMetrics.SUB_H_DP)
+            }
+        }
         Spacer(Modifier.height(IslandMetrics.GAP_DP.dp))
         if (m != null && m.durationMs > 0L) SeekRow(a, m, tick, cb)
         if (a.actions.isNotEmpty()) {

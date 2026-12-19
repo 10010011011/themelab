@@ -210,10 +210,10 @@ class IslandTest {
         val expanded = present(IslandUiState(listOf(song), IslandMode.EXPANDED))
         assertEquals(PresentationKind.EXPANDED, expanded.kind)
         assertEquals(card, expanded.widthDp, 0.01f)
-        // 4 + 20 + 16 + 4 + progress 22 + controls 44 + 10 = 120.
-        assertEquals(37f + 120f, expanded.heightDp, 0.01f)
+        // 4 + art tile 56 + 4 + progress 22 + controls 44 + 10 = 140.
+        assertEquals(37f + 140f, expanded.heightDp, 0.01f)
         assertEquals(0f, expanded.centerShiftDp, 0.01f)
-        assertEquals(37f + 98f, present(IslandUiState(listOf(song.copy(media = null)), IslandMode.EXPANDED)).heightDp, 0.01f)
+        assertEquals(37f + 118f, present(IslandUiState(listOf(song.copy(media = null)), IslandMode.EXPANDED)).heightDp, 0.01f)
 
         val timer = IslandActivity("t", IslandKind.TIMER, Glyph.TIMER, "Timer", clock = ClockSpec(now + 60_000L, true))
         assertEquals(37f + 70f, present(IslandUiState(listOf(timer), IslandMode.EXPANDED)).heightDp, 0.01f)
