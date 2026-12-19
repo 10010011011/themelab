@@ -28,12 +28,22 @@ The result of each push is in the ci-status release. This note says what the ser
 ## References and licences
 
 - ajitpal/dynamic-island-android (MIT): ideas for notification categories. Code here is written fresh.
-- agupta07505/SmartIsland (GPL-3.0): feature list from its README only. No code was read or copied; copying would put ThemeLab under the GPL.
+- agupta07505/SmartIsland (GPL-3.0): the camera reading (`CutoutPick`, `CutoutReader`) is derived from its code, with its notice kept in those files. That makes ThemeLab a GPL-3.0 work (the owner agreed): see `NOTICE.md`. Everything else is still written fresh.
 - Apple Human Interface Guidelines, Live Activities: sizes and behaviour.
+
+## v3: camera reading, marker, editor
+
+- **Camera reading.** `CutoutReader` asks the display itself for its cutout (the way Smart Island does) and cuts the reserved box down to the bounds of the cutout path, which is the hole. When that works the Smart / As reported correction is skipped (`exact`). The window insets are the fallback. The detection text in settings says which one was used.
+- **Marker.** Ordinary notifications no longer vanish. `NotifIndicator` turns the audible ones (not calls, timers, media, downloads or silent ones) into one persistent activity: a count and the app names, never the text. Tapping it opens the notification shade and clears the marker. The island never dismisses a notification. What already waits when the listener connects is not counted. Switch: Marker for other notifications. The text peek is now "Show the text of other notifications" and stays off by default.
+- **Editor.** Settings > Edit position and size opens a second accessibility window over the whole screen, which freezes what is behind it. Drag anywhere to move the island (up to 60 dp), two sliders set the resting width and the height (0 = automatic), four buttons nudge it 1 dp, Reset sets everything back to automatic, Save writes `offsetX`, `offsetY`, `pillW` and `pillH` to island.txt. It closes itself after 5 minutes and in landscape.
+- Unit tests: `IslandEditTest`, `NotifIndicatorTest`, `CutoutPickTest`.
+- CI run 26: build, 59 unit tests and the Android 12 emulator smoke test passed.
 
 ## Not done yet
 
-- Inline reply to messages, idle widgets (clock, date, battery), more system events (Wi-Fi, Bluetooth, headphones), hiding the island in games and video, backup and restore of settings.
+- Inline reply to messages, idle widgets (clock, date, battery), more system events (Wi-Fi, Bluetooth, headphones), hiding the island in games and video, backup and restore of settings. Smart Island has all of these; the GPL-3.0 is accepted, so port from it.
+- The GPL-3.0 licence text file (`LICENSE`) is not in the repo yet: add it with GitHub's licence template, or push it with the next batch.
+- Not yet checked on the phone: everything in v3.
 
 ## Checks on the phone
 
@@ -41,4 +51,6 @@ The result of each push is in the ci-status release. This note says what the ser
 2. Start a timer and a stopwatch in the Clock app. If nothing shows, open Settings > Dynamic Island > Recent decisions: a line starting `no text in Clock` describes how the notification is built.
 3. Send yourself a message.
 4. Play music in another app.
-5. If the pill still sits off, turn the placement guide on and use the offsets; try Camera shape: As reported; send the detection text if it is still wrong.
+5. If the pill still sits off, open Settings > Edit position and size and drag it onto the camera; send the detection text if it is still wrong.
+6. Get a notification from an ordinary app: the island shows a marker with a count. Tap it: the shade opens and the marker goes.
+7. In the editor: drag, both sliders, Save, then look at the pill again.
