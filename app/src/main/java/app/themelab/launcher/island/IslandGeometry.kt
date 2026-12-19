@@ -84,8 +84,9 @@ object CutoutShape {
 /** Pure geometry for the island, so the camera clearance can be unit tested. */
 object IslandGeometry {
 
-    fun layout(cutout: CutoutRect?, screenWidthPx: Int, density: Float, s: IslandSettings): IslandLayout {
-        val hole = cutout?.takeUnless { it.isEmpty }?.let { CutoutShape.hole(it, density, s.rawCutout) }
+    /** [exact] says the cutout already is the hole (read from the display's cutout path), so the correction for padded rectangles is skipped. */
+    fun layout(cutout: CutoutRect?, screenWidthPx: Int, density: Float, s: IslandSettings, exact: Boolean = false): IslandLayout {
+        val hole = cutout?.takeUnless { it.isEmpty }?.let { if (exact) it else CutoutShape.hole(it, density, s.rawCutout) }
         val screenW = screenWidthPx / density
         val holeW = hole?.let { it.width / density } ?: 0f
         val holeH = hole?.let { it.height / density } ?: 0f
@@ -98,8 +99,8 @@ object IslandGeometry {
             AnchorMode.LEFT -> screenW / 2f - side
             AnchorMode.RIGHT -> screenW / 2f + side
         }
-        val pill: Float
-        val top: Float
+        var pill: Float
+        var top: Float
         if (hole != null) {
             // Centred on the hole. When that would reach above the screen, the pill gets shorter instead of moving down.
             val wanted = min(max(holeH + 2 * IslandMetrics.PAD_V_DP, IslandMetrics.MIN_PILL_DP), IslandMetrics.MAX_PILL_DP)
@@ -109,6 +110,11 @@ object IslandGeometry {
         } else {
             pill = IslandMetrics.FALLBACK_PILL_DP
             top = IslandMetrics.FALLBACK_TOP_DP
+        }
+        // A height set in the editor wins; the pill stays centred on the hole.
+        if (s.pillH > 0) {
+            pill = s.pillH.toFloat()
+            top = if (hole != null) max(0f, holeCy - pill / 2f) else IslandMetrics.FALLBACK_TOP_DP
         }
         return IslandLayout(
             centerShiftDp = center - screenW / 2f + s.offsetX,

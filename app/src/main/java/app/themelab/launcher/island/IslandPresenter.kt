@@ -59,6 +59,10 @@ object IslandPresenter {
     const val SYSTEM_ALERT_WIDTH_DP = 260f
     const val DOTS_ROW_DP = 14f
 
+    /** Width of the pill at rest: the camera clearance plus a margin on each side, or the width set in the editor (never narrower than the clearance). */
+    fun restingWidthDp(layout: IslandLayout, s: IslandSettings): Float =
+        if (s.pillW > 0) max(s.pillW.toFloat(), layout.gapDp) else layout.gapDp + 2 * IDLE_SIDE_DP
+
     fun present(
         ui: IslandUiState,
         s: IslandSettings,
@@ -99,7 +103,7 @@ object IslandPresenter {
                 ),
             )
             PresentationKind.IDLE -> {
-                val w = layout.gapDp + 2 * IDLE_SIDE_DP
+                val w = restingWidthDp(layout, s)
                 base(w, pillH, shifted(w))
             }
             PresentationKind.COLLAPSED -> {
@@ -108,7 +112,8 @@ object IslandPresenter {
                 val two = ordered.size >= 2
                 val l = if (left == null) ChipSpec() else if (two) IslandChips.pair(left, nowMs) else IslandChips.leading(left)
                 val r = if (right == null) ChipSpec() else if (two) IslandChips.pair(right, nowMs) else IslandChips.trailing(right, nowMs)
-                val w = layout.gapDp + 2 * max(chipW(l), chipW(r))
+                // Never narrower than the width set in the editor; content can make it wider.
+                val w = max(layout.gapDp + 2 * max(chipW(l), chipW(r)), if (s.pillW > 0) restingWidthDp(layout, s) else 0f)
                 base(w, pillH, shifted(w))
             }
             PresentationKind.ALERT -> {
