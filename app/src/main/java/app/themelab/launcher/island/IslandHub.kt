@@ -22,6 +22,8 @@ interface IslandHandler {
 /** Process-wide island state. Sources post activities; the overlay and the settings screen observe. */
 object IslandHub {
     private const val TAG = "ThemeLabIsland"
+    private const val PREVIEW_KEY = "preview"
+    private const val EDIT_TIMEOUT_MS = 300_000L
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val expiry = HashMap<String, Runnable>()
@@ -32,6 +34,11 @@ object IslandHub {
     private val calibratingFlow = MutableStateFlow(false)
     private val diagFlow = MutableStateFlow<List<String>>(emptyList())
     private val listenerFlow = MutableStateFlow(false)
+    private val editingFlow = MutableStateFlow(false)
+    private val editTimeout = Runnable { editingFlow.value = false }
+
+    /** Ordinary notifications that wait, by notification key. Main thread only. */
+    private val indicator = LinkedHashMap<String, NotifIndicator.Entry>()
     private var file: File? = null
 
     val settings: StateFlow<IslandSettings> = settingsFlow.asStateFlow()
@@ -48,6 +55,9 @@ object IslandHub {
 
     /** True while the notification listener is connected. */
     val listenerConnected: StateFlow<Boolean> = listenerFlow.asStateFlow()
+
+    /** True while the island editor is open: the island hides and a full-screen editor takes its place. */
+    val editing: StateFlow<Boolean> = editingFlow.asStateFlow()
 
     @Synchronized
     fun init(context: Context) {
@@ -70,6 +80,13 @@ object IslandHub {
         listenerFlow.value = on
     }
 
+    /** Opens or closes the island editor. It closes itself after a few minutes, so it can never hold the screen. */
+    fun setEditing(on: Boolean) {
+        main.removeCallbacks(editTimeout)
+        editingFlow.value = on
+        if (on) main.postDelayed(editTimeout, EDIT_TIMEOUT_MS)
+    }
+
     /** Notes a decision in the log and in the list shown in the settings screen. */
     fun log(line: String) {
         Log.i(TAG, line)
@@ -80,6 +97,7 @@ object IslandHub {
         val next = transform(settingsFlow.value)
         if (next == settingsFlow.value) return
         settingsFlow.value = next
+        if (!next.showIndicator) indicatorClear()
         val f = file ?: return
         val text = IslandSettingsCodec.encode(next)
         io.execute { runCatching { f.writeText(text) } }
@@ -125,6 +143,36 @@ object IslandHub {
                 mode = if (count == 0 && s.mode == IslandMode.EXPANDED) IslandMode.COLLAPSED else s.mode,
             )
         }
+    }
+
+    /** Notes an ordinary notification that waits. Only a count and app names ever reach the island. */
+    fun indicatorAdd(key: String, entry: NotifIndicator.Entry) = onMain {
+        if (!settingsFlow.value.showIndicator) return@onMain
+        indicator[key] = entry
+        publishIndicator()
+    }
+
+    fun indicatorRemove(key: String) = onMain {
+        if (indicator.remove(key) != null) publishIndicator()
+    }
+
+    fun indicatorClear() = onMain {
+        if (indicator.isNotEmpty()) {
+            indicator.clear()
+            publishIndicator()
+        }
+    }
+
+    /** Shows the marker for a few seconds, for the settings screen. */
+    fun indicatorPreview(pkg: String) = onMain {
+        indicator[PREVIEW_KEY] = NotifIndicator.Entry(pkg, "Example", SystemClock.elapsedRealtime())
+        publishIndicator()
+        main.postDelayed({ indicatorRemove(PREVIEW_KEY) }, 8_000L)
+    }
+
+    private fun publishIndicator() {
+        val a = NotifIndicator.activity(indicator.values.toList())
+        if (a == null) remove(NotifIndicator.ID) else post(a)
     }
 
     fun setMode(mode: IslandMode) {

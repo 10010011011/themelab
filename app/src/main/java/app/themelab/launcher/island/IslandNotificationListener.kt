@@ -206,6 +206,7 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
         shown.remove(n.key)
         IslandPayloads.setArt(id, null)
         IslandHub.remove(id)
+        IslandHub.indicatorRemove(n.key)
     }
 
     private fun process(sbn: StatusBarNotification, rankingMap: RankingMap?, seeding: Boolean) {
@@ -234,8 +235,21 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
                 }
                 is Verdict.Show -> publish(sbn, snap, verdict.classified)
             }
+            updateIndicator(sbn, snap, seeding)
         } catch (e: Exception) {
             IslandHub.log("error on ${sbn.packageName}: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Ordinary notifications leave a marker on the island (a count and the app names), never their text. */
+    private fun updateIndicator(sbn: StatusBarNotification, snap: NotifSnapshot, seeding: Boolean) {
+        val counts = NotifIndicator.counts(snap, IslandHub.settings.value, packageName)
+        if (!counts) {
+            IslandHub.indicatorRemove(sbn.key)
+        } else if (!seeding) {
+            // What already waits when the listener connects is not news; only later arrivals count.
+            IslandPayloads.appIcon(applicationContext, snap.pkg)
+            IslandHub.indicatorAdd(sbn.key, NotifIndicator.Entry(snap.pkg, snap.appLabel, snap.postTimeMs))
         }
     }
 
