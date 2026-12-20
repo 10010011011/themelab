@@ -6,7 +6,7 @@ enum class Glyph { BOLT, NOTE, TIMER, PHONE, BELL, PLAY, PAUSE, NEXT, PREV, STOP
 
 /** Higher priority wins the island. Calls beat everything. */
 enum class IslandKind(val priority: Int) {
-    CALL(70), ALARM(65), TIMER(60), NAVIGATION(55), LIVE(50), MEDIA(40), MESSAGE(35), NOTIFICATION(30), SYSTEM(20), CHARGING(10)
+    CALL(70), ALARM(65), TIMER(60), NAVIGATION(55), LIVE(50), MEDIA(40), MESSAGE(35), NOTIFICATION(30), ACTIVE(25), SYSTEM(20), CHARGING(10)
 }
 
 enum class ActionStyle { NORMAL, POSITIVE, NEGATIVE }
@@ -124,10 +124,20 @@ data class IslandSettings(
     val showIndicator: Boolean = true,
     /** Every other notification, as a short peek with its text. Off by default. */
     val showOther: Boolean = false,
+    /** Messages pop up as a short peek. Off: they only count in the marker. Priority apps always pop up. */
+    val popMessages: Boolean = false,
+    /** A quiet chip for an app that works in the background (an ongoing notification). It never pops up. */
+    val showActive: Boolean = true,
+    /** A short pop-up when Wi-Fi, Bluetooth audio or headphones connect. */
+    val showConnections: Boolean = true,
+    /** A quiet indicator while a camera is in use. */
+    val showCamera: Boolean = true,
     /** Apps that never show on the island. */
     val blocked: Set<String> = emptySet(),
-    /** Apps whose ongoing notifications always become live activities. */
+    /** Priority apps: they pop up whatever their importance, and their ongoing notifications become live activities. */
     val liveApps: Set<String> = emptySet(),
+    /** Silent apps never pop up; they only count in the marker and show as quiet chips. */
+    val silentApps: Set<String> = emptySet(),
 )
 
 object IslandFormat {

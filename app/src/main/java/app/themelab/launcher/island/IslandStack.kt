@@ -15,7 +15,13 @@ object IslandStack {
             IslandKind.MEDIA -> s.showMedia
             IslandKind.NAVIGATION, IslandKind.LIVE -> s.showLive
             IslandKind.NOTIFICATION -> if (a.id == NotifIndicator.ID) s.showIndicator else s.showOther
-            IslandKind.SYSTEM, IslandKind.CHARGING -> true
+            IslandKind.ACTIVE -> s.showActive
+            IslandKind.SYSTEM -> when {
+                a.id == SystemEvents.CAMERA_ID -> s.showCamera
+                a.id.startsWith(SystemEvents.CONN_PREFIX) -> s.showConnections
+                else -> true
+            }
+            IslandKind.CHARGING -> true
         }
     }
 

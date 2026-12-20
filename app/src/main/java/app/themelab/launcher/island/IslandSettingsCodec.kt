@@ -32,8 +32,13 @@ object IslandSettingsCodec {
         appendLine("progress=${flag(s.showProgress)}")
         appendLine("indicator=${flag(s.showIndicator)}")
         appendLine("other=${flag(s.showOther)}")
+        appendLine("popMessages=${flag(s.popMessages)}")
+        appendLine("active=${flag(s.showActive)}")
+        appendLine("connections=${flag(s.showConnections)}")
+        appendLine("camera=${flag(s.showCamera)}")
         appendLine("blocked=${s.blocked.sorted().joinToString(",")}")
         appendLine("liveApps=${s.liveApps.sorted().joinToString(",")}")
+        appendLine("silentApps=${s.silentApps.sorted().joinToString(",")}")
     }
 
     private fun packages(value: String): Set<String> =
@@ -72,8 +77,13 @@ object IslandSettingsCodec {
                 "progress" -> s.copy(showProgress = value == "1")
                 "indicator" -> s.copy(showIndicator = value != "0")
                 "other" -> s.copy(showOther = value == "1")
+                "popMessages" -> s.copy(popMessages = value == "1")
+                "active" -> s.copy(showActive = value != "0")
+                "connections" -> s.copy(showConnections = value != "0")
+                "camera" -> s.copy(showCamera = value != "0")
                 "blocked" -> s.copy(blocked = packages(value))
                 "liveApps" -> s.copy(liveApps = packages(value))
+                "silentApps" -> s.copy(silentApps = packages(value))
                 else -> s
             }
         }

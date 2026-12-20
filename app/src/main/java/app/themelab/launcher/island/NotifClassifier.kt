@@ -124,8 +124,16 @@ object NotifClassifier {
         "com.grofers.customerapp", "com.zeptoconsumerapp", "com.cricbuzz.android", "com.july.cricinfo",
         "com.espn.score_center", "com.onefootball.android.onefootball",
     )
+    /** Ongoing notifications that are not "an app is working for you": system, status, media, navigation and clock ones have their own place. */
+    private val ACTIVE_QUIET = setOf("sys", "status", "transport", "navigation", "call", "alarm", "stopwatch")
     private val RECORDER = Regex("(?i)(screenrecord|soundrecorder|voicerecorder|recorder)")
     private val ETA = Regex("(\\d+(?:[.,]\\d+)?)\\s?(km|mins|min|mi|m|hrs|hr|h)\\b", RegexOption.IGNORE_CASE)
+
+    /** A clock app: the known ones, and any package named like one. */
+    fun isClock(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return pkg in CLOCK_PKGS || "deskclock" in p || "clockpackage" in p || p.endsWith(".clock") || p.endsWith(".alarmclock")
+    }
 
     private fun show(activity: IslandActivity, routes: Map<String, String>, signature: String): Verdict =
         Verdict.Show(Classified(activity, routes, signature))
@@ -171,18 +179,19 @@ object NotifClassifier {
         val text = n.text.orEmpty().trim()
         val id = "n:" + n.key
         val recent = allowPeek && nowMs - n.postTimeMs <= PEEK_RECENT_MS
-        val forced = n.pkg in s.liveApps
+        val priority = n.pkg in s.liveApps
+        val silent = n.pkg in s.silentApps
 
         if (n.category == "call" || n.callType != 0) {
             if (!s.showCalls) return skip("calls are off")
             return call(n, id, title, text)
         }
-        if (n.pkg in CLOCK_PKGS) return clockApp(n, s, id, title, text, recent)
+        if (isClock(n.pkg)) return clockApp(n, s, id, title, text, recent)
         if (n.category == "navigation" && n.ongoing) {
             if (!s.showLive) return skip("live updates are off")
             return live(n, id, title, text, IslandKind.NAVIGATION)
         }
-        if (n.ongoing && (n.promoted || forced || n.pkg in LIVE_PKGS)) {
+        if (n.ongoing && (n.promoted || priority || n.pkg in LIVE_PKGS)) {
             if (!s.showLive) return skip("live updates are off")
             return live(n, id, title, text, IslandKind.LIVE)
         }
@@ -191,18 +200,22 @@ object NotifClassifier {
             return timer(n, id, title, text)
         }
         if (n.ongoing && (n.progressMax > 0 || n.indeterminate)) {
-            if (!s.showProgress) return skip("progress (downloads, uploads) is off")
+            // Work in progress (a download, an assistant at work) is a quiet chip unless the full progress card is switched on.
+            if (!s.showProgress) return active(n, s, id, title, text)
             return live(n, id, title, text, IslandKind.LIVE)
         }
         if (!n.ongoing && (n.category == "msg" || n.messaging)) {
             if (!s.showMessages) return skip("messages are off")
+            // A message pops up only when the user wants that (or the app has priority); otherwise it counts in the marker.
+            if (!priority && !(s.popMessages && !silent)) return skip("message without a pop-up (it counts in the marker)")
             if (!recent) return skip("not a new message (older than 15 s, or there at start-up)")
-            gate(n)?.let { return skip(it) }
+            if (!priority) gate(n)?.let { return skip(it) }
             return message(n, id, title, text)
         }
-        if (!n.ongoing && s.showOther) {
+        if (n.ongoing) return active(n, s, id, title, text)
+        if (!silent && (s.showOther || priority)) {
             if (!recent) return skip("not a new notification")
-            gate(n)?.let { return skip(it) }
+            if (!priority) gate(n)?.let { return skip(it) }
             if (title.isEmpty() && text.isEmpty()) return skip("empty notification")
             val a = IslandActivity(
                 id = id, kind = IslandKind.NOTIFICATION, glyph = Glyph.BELL,
@@ -212,6 +225,20 @@ object NotifClassifier {
             return show(a, emptyMap(), "other|${a.title}|$text")
         }
         return skip("not an island activity")
+    }
+
+    /** An app that is working in the background: a quiet chip with its icon, never a pop-up. */
+    private fun active(n: NotifSnapshot, s: IslandSettings, id: String, title: String, text: String): Verdict {
+        if (!s.showActive) return skip("not an island activity")
+        val category = n.category
+        if (category != null && category in ACTIVE_QUIET) return skip("ongoing system or media notification")
+        if (n.importance in 0..1) return skip("minimised notification")
+        if (title.isEmpty() && text.isEmpty()) return skip("ongoing notification without text")
+        val a = IslandActivity(
+            id = id, kind = IslandKind.ACTIVE, glyph = Glyph.DOT, title = title.ifEmpty { n.appLabel },
+            subtitle = n.appLabel, body = text, pkg = n.pkg,
+        )
+        return show(a, emptyMap(), "active|${a.title}|$text")
     }
 
     private fun call(n: NotifSnapshot, id: String, title: String, text: String): Verdict {
@@ -254,7 +281,9 @@ object NotifClassifier {
     private fun clockApp(n: NotifSnapshot, s: IslandSettings, id: String, title: String, text: String, recent: Boolean): Verdict {
         val running = n.chrono && n.whenMs > 0L
         val low = "$title $text".lowercase()
-        if (running || (n.ongoing && ("paused" in low || n.category == "stopwatch"))) {
+        // Some clocks draw no chronometer: they repost the notification with the new time in its text.
+        val reposted = n.ongoing && IslandFormat.parseClock("$title $text") != null
+        if (running || reposted || (n.ongoing && ("paused" in low || n.category == "stopwatch"))) {
             if (!s.showTimers) return skip("timers are off")
             return timer(n, id, title, text)
         }
@@ -286,7 +315,7 @@ object NotifClassifier {
             frozen != null -> ClockSpec(0L, n.chronoCountDown, running = false, frozenMs = frozen)
             else -> null
         }
-        val fallback = if (n.pkg in CLOCK_PKGS) (if (n.chronoCountDown) "Timer" else "Stopwatch") else n.appLabel
+        val fallback = if (isClock(n.pkg)) (if (n.chronoCountDown) "Timer" else "Stopwatch") else n.appLabel
         val sub = if (running && IslandFormat.parseClock(text) != null) n.appLabel else text.ifEmpty { n.appLabel }
         val (actions, routes) = mapButtons(n.buttons, 3)
         val a = IslandActivity(

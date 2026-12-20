@@ -10,11 +10,11 @@ object NotifIndicator {
     private const val MAX_COUNT = 99
 
     /** Categories that are not "something arrived for you". */
-    private val QUIET_CATEGORIES = setOf("call", "alarm", "stopwatch", "progress", "transport", "service", "sys", "status", "navigation")
+    internal val QUIET_CATEGORIES = setOf("call", "alarm", "stopwatch", "progress", "transport", "service", "sys", "status", "navigation")
 
     data class Entry(val pkg: String, val label: String, val postedAt: Long)
 
-    /** Whether a notification counts toward the marker: a plain, audible one that the island does not show some other way. */
+    /** Whether a notification counts toward the marker: a plain one, silent or not, that the island does not show some other way. */
     fun counts(n: NotifSnapshot, s: IslandSettings, ownPkg: String): Boolean {
         if (!s.showIndicator) return false
         if (n.pkg == ownPkg || n.pkg == "android" || n.pkg == "com.android.systemui") return false
@@ -23,7 +23,8 @@ object NotifIndicator {
         val category = n.category
         if (category != null && category in QUIET_CATEGORIES) return false
         if (n.title.isNullOrBlank() && n.text.isNullOrBlank()) return false
-        if (n.suppressed || n.importance in 0..2) return false
+        // Minimised ones never show in the status bar either. Silent (low importance) and Do-Not-Disturb ones wait in the shade, so they count.
+        if (n.importance in 0..1) return false
         return true
     }
 
