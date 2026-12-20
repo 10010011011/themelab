@@ -48,10 +48,15 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.toBitmap
 import app.themelab.launcher.island.AnchorMode
+import app.themelab.launcher.island.AppRule
+import app.themelab.launcher.island.AppRules
 import app.themelab.launcher.island.IslandAccessibilityService
 import app.themelab.launcher.island.IslandHub
 import app.themelab.launcher.island.IslandSamples
 import app.themelab.launcher.island.IslandSettings
+import app.themelab.launcher.system.ShizukuBridge
+import app.themelab.launcher.system.ShizukuState
+import app.themelab.launcher.system.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -80,12 +85,16 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
     val diag by IslandHub.diag.collectAsState()
     val connected by IslandHub.listenerConnected.collectAsState()
     val guide by IslandHub.calibrating.collectAsState()
+    val shizuku by ShizukuBridge.state.collectAsState()
+    var shizukuMessage by remember { mutableStateOf("") }
     val context = LocalContext.current
     var serviceOn by remember { mutableStateOf(isIslandServiceEnabled(context)) }
     var accessOn by remember { mutableStateOf(isNotificationAccessEnabled(context)) }
     var showApps by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        ShizukuBridge.init(context)
         while (true) {
+            ShizukuBridge.refresh()
             serviceOn = isIslandServiceEnabled(context)
             accessOn = isNotificationAccessEnabled(context)
             delay(1000)
@@ -178,6 +187,29 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
             }
         }
 
+        IHeading("Shizuku (optional)")
+        Text(
+            ShizukuStatus.describe(shizuku),
+            color = if (shizuku == ShizukuState.READY) Color(0xFF8BE28B) else Color(0xFFB0B0B0),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (shizuku) {
+                ShizukuState.NOT_INSTALLED -> IChip("Get Shizuku", false) { ShizukuBridge.openShizuku(context) }
+                ShizukuState.NOT_RUNNING, ShizukuState.TOO_OLD, ShizukuState.DENIED ->
+                    IChip("Open Shizuku", false) { ShizukuBridge.openShizuku(context) }
+                ShizukuState.NEEDS_PERMISSION -> IChip("Allow ThemeLab", true) { ShizukuBridge.requestPermission() }
+                ShizukuState.READY -> IChip("Turn on island and notification access", true) {
+                    shizukuMessage = "Working..."
+                    ShizukuBridge.enableIsland(context) { shizukuMessage = it }
+                }
+            }
+        }
+        if (shizukuMessage.isNotEmpty()) {
+            Text(shizukuMessage, color = Color(0xFFB0B0B0), fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+
         IHeading("What the island shows")
         IToggleRow("Timers and stopwatches", s.showTimers) { v -> change { it.copy(showTimers = v) } }
         IToggleRow("Messages", s.showMessages) { v -> change { it.copy(showMessages = v) } }
@@ -187,9 +219,13 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
         IToggleRow("Downloads and uploads", s.showProgress) { v -> change { it.copy(showProgress = v) } }
         IToggleRow("Marker for other notifications", s.showIndicator) { v -> change { it.copy(showIndicator = v) } }
         IToggleRow("Show the text of other notifications", s.showOther) { v -> change { it.copy(showOther = v) } }
+        IToggleRow("Messages pop up", s.popMessages) { v -> change { it.copy(popMessages = v) } }
+        IToggleRow("Quiet chip for apps working in the background", s.showActive) { v -> change { it.copy(showActive = v) } }
+        IToggleRow("Wi-Fi, Bluetooth and headphone connections", s.showConnections) { v -> change { it.copy(showConnections = v) } }
+        IToggleRow("Camera in use", s.showCamera) { v -> change { it.copy(showCamera = v) } }
         IHeading("Apps")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IChip("App rules (${s.blocked.size} blocked, ${s.liveApps.size} live)", false) { showApps = true }
+            IChip("App rules (${s.liveApps.size} priority, ${s.silentApps.size} silent, ${s.blocked.size} ignored)", false) { showApps = true }
         }
 
         IHeading("Camera detection")
@@ -269,7 +305,7 @@ fun IslandSettingsScreen(onClose: () -> Unit, onOpenAccessibility: () -> Unit, o
             }
         }
         Text(
-            "Tap the pill to open the app. Long-press it to expand. Swipe up to hide it, tap the dot to bring it back. With one music player, swipe sideways to skip tracks. Tap outside an open card to close it.",
+            "Tap the pill to expand it, then tap the open card to open the app. Swipe up to hide it, tap the dot to bring it back. With one music player, swipe sideways to skip tracks. Tap outside an open card to close it.",
             color = Color(0xFF8A8A8A),
             fontSize = 12.sp,
             lineHeight = 17.sp,
@@ -290,7 +326,7 @@ private fun loadApps(context: Context): List<AppRow> {
         .sortedBy { it.label.lowercase() }
 }
 
-/** One rule per app: Default (follows the switches), Live (ongoing notifications become live activities), Blocked. */
+/** One rule per app: Default (follows the switches), Priority, Silent or Ignored. */
 @Composable
 private fun IslandAppsScreen(onBack: () -> Unit) {
     val s by IslandHub.settings.collectAsState()
@@ -317,7 +353,7 @@ private fun IslandAppsScreen(onBack: () -> Unit) {
             IChip("Back", true, onBack)
         }
         Text(
-            "Tap an app to change its rule. Default follows the switches. Live turns any ongoing notification of the app into a live activity. Blocked never shows the app.",
+            "Tap an app to go through its rules. Default follows the switches. Priority always pops up, even for silent notifications, and its ongoing notifications become live cards. Silent never pops up: it only counts in the marker and shows as a quiet chip. Ignored never shows on the island.",
             color = Color(0xFFB0B0B0),
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -325,19 +361,8 @@ private fun IslandAppsScreen(onBack: () -> Unit) {
         )
         LazyColumn(Modifier.weight(1f)) {
             items(apps, key = { it.pkg }) { app ->
-                val mode = when {
-                    app.pkg in s.blocked -> 2
-                    app.pkg in s.liveApps -> 1
-                    else -> 0
-                }
-                AppRuleRow(app, mode) {
-                    val next = (mode + 1) % 3
-                    IslandHub.updateSettings { st ->
-                        st.copy(
-                            blocked = if (next == 2) st.blocked + app.pkg else st.blocked - app.pkg,
-                            liveApps = if (next == 1) st.liveApps + app.pkg else st.liveApps - app.pkg,
-                        )
-                    }
+                AppRuleRow(app, AppRules.of(s, app.pkg)) {
+                    IslandHub.updateSettings { st -> AppRules.set(st, app.pkg, AppRules.next(AppRules.of(st, app.pkg))) }
                 }
             }
         }
@@ -345,7 +370,7 @@ private fun IslandAppsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun AppRuleRow(app: AppRow, mode: Int, onClick: () -> Unit) {
+private fun AppRuleRow(app: AppRow, rule: AppRule, onClick: () -> Unit) {
     val context = LocalContext.current
     val icon = remember(app.pkg) {
         runCatching { context.packageManager.getApplicationIcon(app.pkg).toBitmap(72, 72).asImageBitmap() }.getOrNull()
@@ -368,15 +393,12 @@ private fun AppRuleRow(app: AppRow, mode: Int, onClick: () -> Unit) {
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )
         Text(
-            when (mode) {
-                1 -> "Live"
-                2 -> "Blocked"
-                else -> "Default"
-            },
-            color = when (mode) {
-                1 -> Color(0xFF64B5F6)
-                2 -> Color(0xFFFF8A80)
-                else -> Color(0xFF9A9A9A)
+            rule.label,
+            color = when (rule) {
+                AppRule.PRIORITY -> Color(0xFF64B5F6)
+                AppRule.SILENT -> Color(0xFFFFD54F)
+                AppRule.IGNORED -> Color(0xFFFF8A80)
+                AppRule.DEFAULT -> Color(0xFF9A9A9A)
             },
             fontSize = 14.sp,
         )
