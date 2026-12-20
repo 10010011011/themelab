@@ -22,6 +22,9 @@ class NotifIndicatorTest {
         assertTrue(counts(n))
         assertTrue(counts(n.copy(category = "msg", messaging = true)))
         assertTrue(counts(n.copy(importance = NotifSnapshot.UNKNOWN_IMPORTANCE)))
+        // Silent ones and ones that Do Not Disturb silenced wait in the shade too.
+        assertTrue(counts(n.copy(importance = 2)))
+        assertTrue(counts(n.copy(suppressed = true)))
     }
 
     @Test
@@ -38,8 +41,8 @@ class NotifIndicatorTest {
         assertFalse(counts(n.copy(category = "call")))
         assertFalse(counts(n.copy(category = "progress")))
         assertFalse(counts(n.copy(title = " ", text = null)))
-        assertFalse(counts(n.copy(importance = 2)))
-        assertFalse(counts(n.copy(suppressed = true)))
+        assertFalse(counts(n.copy(importance = 1)))
+        assertFalse(counts(n.copy(importance = 0)))
     }
 
     @Test

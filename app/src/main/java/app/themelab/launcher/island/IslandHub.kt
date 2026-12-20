@@ -88,10 +88,10 @@ object IslandHub {
         if (on) main.postDelayed(editTimeout, EDIT_TIMEOUT_MS)
     }
 
-    /** Notes a decision in the log and in the list shown in the settings screen. */
+    /** Notes a decision in the log and in the list shown in the settings screen. The same line twice in a row is kept once. */
     fun log(line: String) {
         Log.i(TAG, line)
-        diagFlow.update { (listOf(line) + it).take(10) }
+        diagFlow.update { old -> if (old.firstOrNull() == line) old else (listOf(line) + old).take(30) }
     }
 
     fun updateSettings(transform: (IslandSettings) -> IslandSettings) {

@@ -9,7 +9,7 @@ import org.junit.Test
 class NotifClassifierTest {
     private val own = "app.themelab.launcher"
     private val now = 1_000_000L
-    private val on = IslandSettings(enabled = true)
+    private val on = IslandSettings(enabled = true, popMessages = true)
     private val base = NotifSnapshot(key = "k1", pkg = "com.example.app", appLabel = "Example", postTimeMs = now - 1_000L)
     private val clockApp = base.copy(pkg = "com.google.android.deskclock", appLabel = "Clock")
 
@@ -216,7 +216,8 @@ class NotifClassifierTest {
         assertEquals(0.25f, shown(classify(flight)).activity.progress!!, 0.0001f)
 
         val parking = base.copy(ongoing = true, title = "Parking", text = "1h left")
-        assertEquals("not an island activity", skipped(classify(parking)))
+        assertEquals("not an island activity", skipped(classify(parking, on.copy(showActive = false))))
+        assertEquals(IslandKind.ACTIVE, shown(classify(parking)).activity.kind)
         assertEquals(IslandKind.LIVE, shown(classify(parking, on.copy(liveApps = setOf("com.example.app")))).activity.kind)
 
         assertEquals(IslandColors.BLUE, shown(classify(flight.copy(color = 0xFF101010.toInt()))).activity.accent)
@@ -240,9 +241,11 @@ class NotifClassifierTest {
     }
 
     @Test
-    fun downloadsAreOffUntilSwitchedOn() {
+    fun downloadsAreAQuietChipUntilTheProgressCardIsSwitchedOn() {
         val dl = base.copy(pkg = "com.android.chrome", ongoing = true, progress = 45, progressMax = 100, title = "Download")
-        assertTrue(skipped(classify(dl)).startsWith("progress"))
+        // Without the progress card a download is a quiet chip, not a pop-up.
+        assertEquals(IslandKind.ACTIVE, shown(classify(dl)).activity.kind)
+        assertEquals("not an island activity", skipped(classify(dl, on.copy(showActive = false))))
         val a = shown(classify(dl, on.copy(showProgress = true))).activity
         assertEquals(IslandKind.LIVE, a.kind)
         assertEquals(0.45f, a.progress!!, 0.0001f)
