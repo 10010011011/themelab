@@ -41,6 +41,15 @@ object ShizukuCommands {
 
     fun allowListener(component: String) = listOf("cmd", "notification", "allow_listener", component)
 
+    /** Lets the app keep running in the background (the island is often stopped by battery saving otherwise). */
+    fun keepAlive(pkg: String) = listOf("cmd", "deviceidle", "whitelist", "+$pkg")
+
+    /** The scheduled alarms, to read when a running timer ends. */
+    fun dumpAlarms() = listOf("dumpsys", "alarm")
+
+    /** The posted notifications, to report how the clock app builds its own. */
+    fun dumpNotifications() = listOf("dumpsys", "notification", "--noredact")
+
     /** "pkg/.Class" and "pkg/pkg.Class" name the same component. */
     private fun full(component: String): String {
         val slash = component.indexOf('/')

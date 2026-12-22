@@ -110,9 +110,11 @@ object ShizukuBridge {
             val put = run(ShizukuCommands.putAccessibility(ShizukuCommands.mergeService(current, service)))
             val on = run(ShizukuCommands.accessibilityOn())
             val allow = run(ShizukuCommands.allowListener(listener))
+            val alive = run(ShizukuCommands.keepAlive(app.packageName))
             val lines = listOf(
                 if (put.code == 0 && on.code == 0) "Accessibility service: switched on" else "Accessibility service failed: " + put.out.ifEmpty { on.out },
                 if (allow.code == 0) "Notification access: switched on" else "Notification access failed: " + allow.out,
+                if (alive.code == 0) "Battery saving: ThemeLab is exempt" else "Battery exemption failed: " + alive.out,
             )
             main.post { done(lines.joinToString("\n")) }
         }
