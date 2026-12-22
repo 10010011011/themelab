@@ -38,24 +38,31 @@ The result of each push is in the ci-status release. This note says what the ser
 - **Silent notifications count.** The marker counts silent (low importance) and Do-Not-Disturb notifications too; only minimised ones are left out.
 - **Quiet chips for apps at work.** An ongoing notification of an app (Gemini working on a request, a download, a sync) shows as an `ACTIVE` chip with the app's icon and never pops up. A tap expands it, a second tap opens the app. Switch: Quiet chip for apps working in the background. System, status, media, navigation and minimised notifications are left out.
 - **App rules.** Settings > App rules: tap an app to go through Default, Priority, Silent, Ignored (`AppRules`, three sets in island.txt: `liveApps`, `silentApps`, `blocked`). Priority: pops up, ongoing notifications become live cards. Silent: never pops up, still counts and shows quiet chips. Ignored: nothing.
-- **Wi-Fi, Bluetooth and headphones.** `ConnectivitySource` shows a 3.5 s pop-up when a Wi-Fi network, a Bluetooth audio device or a headset connects (needs only ACCESS_NETWORK_STATE; Bluetooth comes from the audio outputs, so a watch or keyboard is not seen). What is connected at start-up is ignored, and the same kind is announced at most every 20 s.
-- **Camera.** `PrivacySource` shows a green dot chip while any app has a camera open. The microphone is not covered: Android gives no app a way to see another app record.
+- **Wi-Fi, Bluetooth and headphones.** `ConnectivitySource` shows a 3.5 s pop-up when a Wi-Fi network, a Bluetooth audio device or a headset connects (needs only ACCESS_NETWORK_STATE; without the Nearby devices permission Bluetooth comes from the audio outputs, so a watch or keyboard is not seen). What is connected at start-up is ignored, and the same kind is announced at most every 20 s.
+- **Camera.** `PrivacySource` shows a green dot chip while any app has a camera open.
 - **Clock timers, again.** A clock that reposts the time as text (no chronometer) is now a timer, and any package named like a clock app is treated as one. The Recent decisions list is 30 lines long and an identical line in a row is kept once.
 - **Shizuku.** Optional, see `docs/SHIZUKU.md`.
 - Unit tests: `NotifPolicyTest`, `MediaExpiryTest`, `ShizukuStatusTest` and the older ones: 74 in all.
 
-## Not done yet
+## v5 (0.2.0): the open list is done
 
-- Inline reply to messages, idle widgets (clock, date, battery), hiding the island in games and video, backup and restore of settings. Smart Island has all of these; the GPL-3.0 is accepted, so port from it.
-- The microphone indicator (needs a system permission, or Shizuku and polling).
-- The GPL-3.0 licence text file (`LICENSE`) is not in the repo yet: add it with GitHub's licence template, or push it with the next batch.
-- Not yet checked on the phone: everything in v3 and v4.
+- **Microphone.** An earlier note here said that Android gives no app a way to see another app record. That was wrong: `AudioManager.registerAudioRecordingCallback` reports every recording on the phone, with the app's name removed. `PrivacySource` shows an orange chip while one runs that is not silenced. It needs no permission and no Shizuku.
+- **Reply.** A message whose notification has an answer field gets quick answers and a text field in its open card. The island's window takes the keyboard only while something is typed (`setTyping`), and the message is kept on the island for that long (`IslandHub.hold`). The answer goes through the notification's own `RemoteInput`, as in the shade.
+- **Clock safety net, part 2 of 2.** `ClockFallback` and `ClockDumps` were written and tested before but never called. The listener uses them now: a running timer whose notification cannot be read shows as a timer chip, and with Shizuku its end is read from Android's alarm list, at most every ten seconds.
+- **From the phone.** `PhoneSources`: battery saver and aeroplane mode, flashlight with an off button, Bluetooth devices with name and battery (Nearby devices permission), a count-down from ten minutes before a calendar event (Calendar permission). Do Not Disturb comes from the notification listener.
+- **Full screen.** The island hides while the app in front hides the status bar. It learns that from the insets of its own window.
+- **Resting pill.** Date and battery level beside the camera, off by default.
+- **Paused apps.** Their notifications are snoozed until midnight, and the service closes them when they are opened from elsewhere.
+- **Fixed.** Card positions were counted with activities that the settings hide, so a swipe between cards could land on nothing.
+- **Settings.** Split into pages: what it shows, app rules, position and size, and "Something missing?" with the last decisions and a button that copies a report.
+
+Still open: whether the keyboard comes up over every phone's overlay, and whether every phone reports a hidden status bar to overlays. Both need a phone.
 
 ## Checks on the phone
 
-1. Grant notification access (Settings > Dynamic Island > Notification access), or use the Shizuku button.
-2. Start a timer and a stopwatch in the Clock app. If nothing shows, open Settings > Dynamic Island > Recent decisions: the lines that start with `skip Clock` or `no text in Clock` say why.
+1. Grant notification access (Home settings > Permissions), or use the Shizuku button there.
+2. Start a timer and a stopwatch in the Clock app. If nothing shows, open Dynamic Island > Something missing?: the lines that start with `skip Clock` or `no text in Clock` say why.
 3. Send yourself a message: no pop-up, the marker counts it. Mark the app Priority and send another: it pops up.
 4. Start Gemini on a request and leave the app: a quiet chip with its icon appears.
 5. Connect headphones or Bluetooth, switch Wi-Fi off and on: a short pop-up each. Open the camera: a green dot while it is open.
-6. If the pill still sits off, open Settings > Edit position and size and drag it onto the camera; send the detection text if it is still wrong.
+6. If the pill still sits off, open Dynamic Island > Position and size > Open the editor and drag it onto the camera; send the detection text if it is still wrong.

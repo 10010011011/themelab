@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "template",
+  "name": "Template",
+  "author": "Your name",
+  "about": "One line that says what this look is.",
+
+  "colors": {
+    "accent": "#FFFFFF",
+    "onAccent": "#000000",
+    "sheet": "#FA0E0E10",
+    "card": "#1C1C1F",
+    "cardHigh": "#2B2B2F",
+    "text": "#FFFFFF",
+    "textDim": "#A1A1A8",
+    "homeText": "#FFFFFF",
+    "dock": "#47000000",
+    "folder": "#47FFFFFF",
+    "scrim": "#8F000000",
+    "good": "#30D158",
+    "warn": "#FFB340",
+    "danger": "#FF6961"
+  },
+
+  "shapes": { "card": 24, "chip": 20, "menu": 26, "folder": 18, "dock": 30, "widget": 24 },
+
+  "icons": { "shape": "squircle", "look": "mono", "fg": "#FFFFFF", "bg": "#1C1C1F" },
+
+  "type": { "clockWeight": 300 },
+
+  "island": { "fill": "#000000", "radius": 38 },
+
+  "home": {
+    "cols": 4,
+    "rows": 6,
+    "labels": true,
+    "items": [
+      { "kind": "widget", "ref": "clock", "page": 0, "col": 0, "row": 0, "w": 4, "h": 2 },
+      { "kind": "widget", "ref": "music", "page": 0, "col": 0, "row": 2, "w": 4, "h": 1 },
+      { "kind": "widget", "ref": "battery", "page": 0, "col": 0, "row": 3, "w": 2, "h": 2 }
+    ]
+  }
+}

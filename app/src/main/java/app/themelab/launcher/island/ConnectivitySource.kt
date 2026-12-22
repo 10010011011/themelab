@@ -14,10 +14,11 @@ import android.os.SystemClock
 
 /**
  * Announces a Wi-Fi network, a Bluetooth audio device or a headset that connects, with a short pop-up.
- * What is already connected when the service starts is not news. Bluetooth is read from the audio outputs,
- * so it needs no Bluetooth permission; a Bluetooth device that carries no audio (a watch) is not seen.
+ * What is already connected when the service starts is not news. Without the Nearby devices permission Bluetooth is
+ * read from the audio outputs, so a device that carries no audio (a watch) is not seen; with it, [BluetoothSource]
+ * takes over and knows names and battery levels.
  */
-class ConnectivitySource(context: Context) {
+class ConnectivitySource(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -36,6 +37,7 @@ class ConnectivitySource(context: Context) {
             for (d in addedDevices) {
                 if (!d.isSink) continue
                 val link = SystemEvents.linkOfAudioType(d.type) ?: continue
+                if (link == SystemEvents.Link.BLUETOOTH && BluetoothSource.allowed(context)) continue
                 announce(link, d.productName?.toString().orEmpty())
             }
         }

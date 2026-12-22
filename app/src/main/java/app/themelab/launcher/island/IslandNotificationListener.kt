@@ -1,9 +1,14 @@
 package app.themelab.launcher.island
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
@@ -11,6 +16,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.telecom.TelecomManager
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Chronometer
@@ -19,8 +25,17 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.os.BundleCompat
+import app.themelab.launcher.Lab
+import app.themelab.launcher.system.ShizukuBridge
+import app.themelab.launcher.system.ShizukuCommands
+import app.themelab.launcher.system.ShizukuState
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Reads the Chronometer out of a notification's custom views. Clock apps draw their timers and stopwatches
@@ -151,10 +166,18 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
     private var worker: HandlerThread? = null
     private var handler: Handler? = null
     private var media: MediaSource? = null
+    private var pauses: Job? = null
+
+    /** Notifications that put a dot on their app's icon: notification key to package. */
+    private val badges = ConcurrentHashMap<String, String>()
+
+    /** When the running timer of a clock app ends, as Android's alarm list says, and when that was looked up. */
+    private var timerLookup = 0L
+    private var timerEnd: Long? = null
 
     override fun onCreate() {
         super.onCreate()
-        IslandHub.init(applicationContext)
+        Lab.init(applicationContext)
         val t = HandlerThread("island-notifications")
         t.start()
         worker = t
@@ -178,6 +201,10 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
         val ranking = runCatching { currentRanking }.getOrNull()
         // What is already running when the listener connects (a timer, navigation) shows at once, without peeks.
         handler?.post { active.forEach { process(it, ranking, seeding = true) } }
+        // An app that is paused now has its waiting notifications held back too.
+        pauses = CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+            Lab.pause.book.collect { runCatching { activeNotifications }.getOrNull().orEmpty().forEach { n -> holdBack(n) } }
+        }
         IslandHub.log("notification listener connected, ${active.size} active")
     }
 
@@ -189,6 +216,9 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
     }
 
     private fun stopSources() {
+        pauses?.cancel()
+        pauses = null
+        badges.clear()
         IslandHub.removeHandler(this)
         media?.stop()
         media = null
@@ -207,10 +237,45 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
         IslandPayloads.setArt(id, null)
         IslandHub.remove(id)
         IslandHub.indicatorRemove(n.key)
+        if (badges.remove(n.key) != null) publishDots()
+    }
+
+    /** Do Not Disturb was switched on or off, by hand or by a schedule. */
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        IslandHub.post(SystemEvents.mode(SystemEvents.Mode.SILENCE, interruptionFilter != INTERRUPTION_FILTER_ALL))
+    }
+
+    private fun publishDots() = IslandHub.setDots(badges.values.groupingBy { it }.eachCount())
+
+    /**
+     * Snoozes a notification of a paused app until the pause is over; Android then shows it again by itself. Ongoing
+     * ones are left alone: a call or a running navigation must not vanish.
+     */
+    private fun holdBack(sbn: StatusBarNotification): Boolean {
+        val end = Lab.pause.endOf(sbn.packageName) ?: return false
+        if (!sbn.isClearable) return false
+        val held = runCatching { snoozeNotification(sbn.key, (end - System.currentTimeMillis()).coerceAtLeast(1_000L)) }.isSuccess
+        if (held) IslandHub.log("hold back ${sbn.packageName}: paused for today")
+        return held
+    }
+
+    /**
+     * What is left of a running timer that the clock app does not say in its notification. Android's list of alarms
+     * knows it, and reading that needs Shizuku. Looked up at most every ten seconds.
+     */
+    private fun timerLeft(pkg: String): Long? {
+        val now = SystemClock.elapsedRealtime()
+        if (ShizukuBridge.state.value != ShizukuState.READY) return null
+        if (now - timerLookup > LOOKUP_MS) {
+            timerLookup = now
+            timerEnd = ClockDumps.timerEnd(ShizukuBridge.run(ShizukuCommands.dumpAlarms()).out, pkg, now)
+        }
+        return timerEnd?.let { it - now }?.takeIf { it > 0L }
     }
 
     private fun process(sbn: StatusBarNotification, rankingMap: RankingMap?, seeding: Boolean) {
         try {
+            if (holdBack(sbn)) return
             val ranking = rankingMap?.let { m -> Ranking().takeIf { r -> m.getRanking(sbn.key, r) } }
             val snap = NotificationSnapshots.from(applicationContext, sbn, ranking)
             if (snap.title.isNullOrBlank() && snap.text.isNullOrBlank() && !snap.chrono && !snap.mediaSession &&
@@ -218,9 +283,14 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
             ) {
                 IslandHub.log("no text in ${snap.appLabel}: ${NotificationSnapshots.structure(sbn)}")
             }
-            val verdict = NotifClassifier.classify(
+            var verdict = NotifClassifier.classify(
                 snap, IslandHub.settings.value, packageName, System.currentTimeMillis(), allowPeek = !seeding,
             )
+            // A clock app whose notification says nothing readable still gets its timer on the island.
+            if (ClockFallback.needed(snap, IslandHub.settings.value, verdict)) {
+                IslandHub.log("${snap.appLabel}: timer without readable time, shown all the same")
+                verdict = ClockFallback.show(snap, timerLeft(snap.pkg), System.currentTimeMillis())
+            }
             val id = "n:" + sbn.key
             when (verdict) {
                 is Verdict.Skip -> {
@@ -236,6 +306,9 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
                 is Verdict.Show -> publish(sbn, snap, verdict.classified)
             }
             updateIndicator(sbn, snap, seeding)
+            val dot = NotifIndicator.dot(snap, ranking?.canShowBadge() != false, packageName)
+            val before = if (dot) badges.put(sbn.key, sbn.packageName) else badges.remove(sbn.key)
+            if (dot != (before != null)) publishDots()
         } catch (e: Exception) {
             IslandHub.log("error on ${sbn.packageName}: ${e.javaClass.simpleName}")
         }
@@ -302,7 +375,34 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
             route == "call:hangup" -> extraIntent(n, "android.hangUpIntent")
             else -> null
         }
-        return send(pi, "action $actionId")
+        return send(pi, "action $actionId") || callDirectly(actionId)
+    }
+
+    /** The phone app's button did not work. With the phone permission Android itself answers or ends the call. */
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION") // Meant for exactly this; the replacement is only for the default phone app.
+    private fun callDirectly(actionId: String): Boolean {
+        if (actionId !in CALL_ACTIONS || checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) return false
+        val telecom = getSystemService(TelecomManager::class.java) ?: return false
+        return runCatching { if (actionId == "answer") telecom.acceptRingingCall() else telecom.endCall() }.isSuccess
+    }
+
+    /** Fills in the notification's own answer field, the way the notification shade does. */
+    override fun onReply(activityId: String, text: String): Boolean {
+        val e = entries[activityId] ?: return false
+        val index = e.routes["reply"]?.removePrefix("reply:")?.toIntOrNull() ?: return false
+        val action = e.notification.actions?.getOrNull(index) ?: return false
+        val inputs = action.remoteInputs ?: return false
+        val results = Bundle().apply { inputs.filter { it.allowFreeFormInput }.forEach { putCharSequence(it.resultKey, text) } }
+        val intent = Intent()
+        RemoteInput.addResultsToIntent(inputs, intent, results)
+        return try {
+            action.actionIntent.send(this, 0, intent)
+            true
+        } catch (e: PendingIntent.CanceledException) {
+            IslandHub.log("reply failed: the app cancelled it")
+            false
+        }
     }
 
     override fun onOpen(activity: IslandActivity): Boolean {
@@ -329,6 +429,8 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
 
     private companion object {
         const val COOLDOWN_MS = 3_000L
+        const val LOOKUP_MS = 10_000L
+        val CALL_ACTIONS = setOf("answer", "decline", "hangup")
         const val PICTURE_PX = 96
         val QUIET = listOf("system notification", "group summary", "media notification")
     }

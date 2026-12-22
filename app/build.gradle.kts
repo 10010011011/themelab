@@ -19,8 +19,9 @@ configure<ApplicationExtension> {
         applicationId = "app.themelab.launcher"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI numbers its builds, so each one installs over the last. A build on your own computer gets a low number.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 100
+        versionName = "0.2.0"
     }
 
     var releaseSigning = signingConfigs.getByName("debug")
@@ -54,6 +55,29 @@ configure<ApplicationExtension> {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    lint {
+        // Wrong API levels and missing permission checks stop the build; matters of taste do not.
+        textReport = true
+        checkDependencies = false
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "UseKtx", "OldTargetApi")
+    }
+
+    testOptions {
+        unitTests {
+            // The UI tests run the real screens on the JVM (Robolectric), so they need the merged manifest and resources.
+            isIncludeAndroidResources = true
+            all {
+                it.maxHeapSize = "1536m"
+                it.jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED")
+                it.testLogging {
+                    events("failed")
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
+            }
+        }
     }
 
     compileOptions {
@@ -86,4 +110,9 @@ dependencies {
     implementation(libs.shizuku.provider)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

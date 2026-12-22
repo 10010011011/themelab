@@ -17,6 +17,7 @@ import java.util.concurrent.Executors
 interface IslandHandler {
     fun onAction(activityId: String, actionId: String): Boolean = false
     fun onOpen(activity: IslandActivity): Boolean = false
+    fun onReply(activityId: String, text: String): Boolean = false
 }
 
 /** Process-wide island state. Sources post activities; the overlay and the settings screen observe. */
@@ -36,6 +37,7 @@ object IslandHub {
     private val diagFlow = MutableStateFlow<List<String>>(emptyList())
     private val listenerFlow = MutableStateFlow(false)
     private val editingFlow = MutableStateFlow(false)
+    private val dotsFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val editTimeout = Runnable { editingFlow.value = false }
 
     /** Ordinary notifications that wait, by notification key. Main thread only. */
@@ -60,6 +62,9 @@ object IslandHub {
     /** True while the island editor is open: the island hides and a full-screen editor takes its place. */
     val editing: StateFlow<Boolean> = editingFlow.asStateFlow()
 
+    /** How many notifications wait for each package, for the dots on the icons. Empty without notification access. */
+    val dots: StateFlow<Map<String, Int>> = dotsFlow.asStateFlow()
+
     @Synchronized
     fun init(context: Context) {
         if (file != null) return
@@ -79,7 +84,23 @@ object IslandHub {
 
     fun setListenerConnected(on: Boolean) {
         listenerFlow.value = on
+        if (!on) dotsFlow.value = emptyMap()
     }
+
+    fun setDots(counts: Map<String, Int>) {
+        dotsFlow.value = counts
+    }
+
+    /** The settings as text, for a backup. */
+    fun export(): String = IslandSettingsCodec.encode(settingsFlow.value)
+
+    fun import(text: String) {
+        IslandSettingsCodec.decode(text)?.let { s -> updateSettings { s } }
+    }
+
+    /** The activities that the settings let through, in the order they are shown. Every count and position goes by these. */
+    private fun shown(all: List<IslandActivity>): List<IslandActivity> =
+        IslandStack.ordered(all.filter { IslandStack.allowed(it, settingsFlow.value) })
 
     /** Opens or closes the island editor. It closes itself after a few minutes, so it can never hold the screen. */
     fun setEditing(on: Boolean) {
@@ -120,7 +141,7 @@ object IslandHub {
             if (posted.kind == IslandKind.CALL && mode == IslandMode.HIDDEN) mode = IslandMode.COLLAPSED
             if (posted.autoExpand && isNew && posted.transientMs == 0L) {
                 mode = IslandMode.EXPANDED
-                focus = IslandStack.ordered(all).indexOfFirst { it.id == posted.id }.coerceAtLeast(0)
+                focus = shown(all).indexOfFirst { it.id == posted.id }.coerceAtLeast(0)
             }
             s.copy(activities = all, mode = mode, focus = focus)
         }
@@ -137,7 +158,7 @@ object IslandHub {
         expiry.remove(id)?.let { main.removeCallbacks(it) }
         uiFlow.update { s ->
             val rest = s.activities.filter { it.id != id }
-            val count = IslandStack.ordered(rest).size
+            val count = shown(rest).size
             s.copy(
                 activities = rest,
                 focus = IslandStack.clampFocus(s.focus, count),
@@ -180,10 +201,19 @@ object IslandHub {
     fun expand(activity: IslandActivity) = onMain {
         val a = IslandStack.promoted(activity, EXPAND_ALERT_MS)
         if (a != activity) post(a)
-        val current = settingsFlow.value
         uiFlow.update { s ->
-            val index = IslandStack.ordered(s.activities.filter { IslandStack.allowed(it, current) }).indexOfFirst { it.id == a.id }
+            val index = shown(s.activities).indexOfFirst { it.id == a.id }
             s.copy(mode = IslandMode.EXPANDED, focus = index.coerceAtLeast(0))
+        }
+    }
+
+    /** While an answer is being typed its message must not go away; afterwards it stays for as long as a tapped one. */
+    fun hold(id: String, typing: Boolean) = onMain {
+        val r = expiry.remove(id)?.also { main.removeCallbacks(it) }
+        if (!typing && uiFlow.value.activities.any { it.id == id }) {
+            val end = r ?: Runnable { remove(id) }
+            expiry[id] = end
+            main.postDelayed(end, EXPAND_ALERT_MS)
         }
     }
 
@@ -193,7 +223,7 @@ object IslandHub {
 
     fun cycle(delta: Int) {
         uiFlow.update { s ->
-            s.copy(focus = IslandStack.cycle(s.focus, delta, IslandStack.ordered(s.activities).size))
+            s.copy(focus = IslandStack.cycle(s.focus, delta, shown(s.activities).size))
         }
     }
 
@@ -207,6 +237,13 @@ object IslandHub {
 
     fun performAction(activityId: String, actionId: String): Boolean =
         handlers.any { h -> runCatching { h.onAction(activityId, actionId) }.getOrDefault(false) }
+
+    /** Sends an answer to a message, and puts the message away when that worked. */
+    fun reply(activityId: String, text: String): Boolean {
+        val sent = text.isNotBlank() && handlers.any { h -> runCatching { h.onReply(activityId, text.trim()) }.getOrDefault(false) }
+        if (sent) remove(activityId)
+        return sent
+    }
 
     /** Lets the owner of an activity open it (a notification's own intent, a player's session). */
     fun open(activity: IslandActivity): Boolean =

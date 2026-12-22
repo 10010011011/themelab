@@ -23,6 +23,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import app.themelab.launcher.Lab
+import app.themelab.launcher.theme.ThemeIsland
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,6 +88,10 @@ class IslandWindowController(private val service: AccessibilityService) {
     private var layout by mutableStateOf(IslandGeometry.layout(null, 1080, 2.75f, IslandSettings()))
     private var settingsState by mutableStateOf(IslandSettings())
     private var calibrating by mutableStateOf(false)
+    private var look by mutableStateOf(ThemeIsland())
+
+    /** The app in front hides the status bar: a game or a video. */
+    private var fullscreen = false
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -103,6 +109,11 @@ class IslandWindowController(private val service: AccessibilityService) {
         onHaptic = {
             if (lastSettings.haptics) view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         },
+        onReply = { id, text -> if (!IslandHub.reply(id, text)) IslandHub.log("the answer could not be sent") },
+        onTyping = { id, on ->
+            IslandHub.hold(id, on)
+            setTyping(on)
+        },
     )
 
     fun start() {
@@ -119,7 +130,15 @@ class IslandWindowController(private val service: AccessibilityService) {
                 }
                 false
             }
-            setContent { IslandOverlay(presentation, settingsState, layout, calibrating, callbacks) }
+            setOnApplyWindowInsetsListener { _, insets ->
+                val now = !insets.isVisible(WindowInsets.Type.statusBars())
+                if (now != fullscreen) {
+                    fullscreen = now
+                    handler.post { recompute() }
+                }
+                insets
+            }
+            setContent { IslandOverlay(presentation, settingsState, layout, calibrating, look, callbacks) }
         }
         val lp = WindowManager.LayoutParams(
             1,
@@ -227,7 +246,8 @@ class IslandWindowController(private val service: AccessibilityService) {
         val s = lastSettings
         val screen = readScreen()
         val locked = keyguard?.isKeyguardLocked == true
-        val visible = s.enabled && !screen.landscape && !locked && !lastEditing
+        val visible = s.enabled && !screen.landscape && !locked && !lastEditing && !(s.hideFullscreen && fullscreen)
+        if (lastUi.mode != IslandMode.EXPANDED) setTyping(false)
         if (s.enabled && s.demo) demo.start(service.packageName) else demo.stop()
 
         val lay = IslandGeometry.layout(screen.cutout, screen.widthPx, screen.density, s, screen.exact)
@@ -240,12 +260,29 @@ class IslandWindowController(private val service: AccessibilityService) {
             Log.i(TAG, info)
             IslandHub.setScreenInfo(info)
         }
+        look = Lab.theme().island
         settingsState = s
         layout = lay
         calibrating = lastCalibrating
         presentation = p
         applyWindow(v, p, lay, screen.density)
         syncEditor(screen)
+    }
+
+    /** The island never takes the keyboard from the app below, except while an answer is being typed. */
+    private fun setTyping(on: Boolean) {
+        val lp = params ?: return
+        val v = view ?: return
+        val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val flags = if (on) lp.flags and flag.inv() else lp.flags or flag
+        if (flags == lp.flags) return
+        lp.flags = flags
+        lp.softInputMode = if (on) {
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        } else {
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        }
+        runCatching { wm.updateViewLayout(v, lp) }.onFailure { Log.w(TAG, "keyboard focus failed", it) }
     }
 
     private fun describe(screen: ScreenInfo, lay: IslandLayout, s: IslandSettings): String {

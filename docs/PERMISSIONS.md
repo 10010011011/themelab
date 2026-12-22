@@ -1,0 +1,46 @@
+# Permissions
+
+The list lives in `system/Permissions.kt` (`Perm`). The Permissions screen is drawn from it, with the reason, the state and one button for each.
+
+## Given by the user
+
+| Permission | How it is given | What needs it | Without it |
+|---|---|---|---|
+| Home app | Android's question | Being the home screen; apps' own shortcuts on long press | The start screen explains it |
+| Notification access | System settings | Music, timers, calls, messages on the island; dots on icons; holding back notifications of paused apps | Those are missing; the music widget says so |
+| Accessibility service | System settings | Drawing the island; locking on double tap; closing paused apps opened from elsewhere | No island; a pause only holds inside ThemeLab |
+| Run in the background | Android's question | Keeps battery saving from stopping the island | The island may vanish after a while |
+| Nearby devices (`BLUETOOTH_CONNECT`) | Question in the app | Name and battery of Bluetooth devices | The island only says that one connected |
+| Calendar (`READ_CALENDAR`) | Question in the app | Next event under the clock, calendar widget, count-down | The calendar widget offers to turn it on |
+| Phone calls (`ANSWER_PHONE_CALLS`) | Question in the app | Answering when the phone app's notification has no working button | The notification's own buttons are used |
+| Usage access | System settings | Today's screen time in the long-press menu | It is not shown |
+| Widgets | Android's question, the first time one is added | Widgets of other apps | ThemeLab's own widgets still work |
+
+A runtime permission that was refused twice is not asked for again by Android. ThemeLab notices that no question appeared and opens App info, where it can be switched on.
+
+**Restricted settings.** On Android 13 and newer, apps that were not installed from a store may not have notification access or the accessibility service at first. Try to switch it on once, then App info -> three dots -> Allow restricted settings. The Permissions screen explains this when it applies.
+
+## Given at install
+
+| Permission | Why |
+|---|---|
+| `ACCESS_NETWORK_STATE` | To say that Wi-Fi connected |
+| `EXPAND_STATUS_BAR` | Swipe down for notifications |
+| `REQUEST_DELETE_PACKAGES` | Opens Android's uninstall question |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Opens the background question |
+| `SET_WALLPAPER` | A theme's wallpaper, when the user applies it |
+| `QUERY_ALL_PACKAGES` | A launcher lists every app, and widgets of apps without an icon. Google Play asks for a declaration for this one; launchers may have it |
+
+## Left out on purpose
+
+- `INTERNET`. ThemeLab reads notifications. Without this permission it cannot send them anywhere. CI checks the finished APK for it. A weather widget comes from a weather app.
+- Camera. The flashlight and the camera dot do not need it.
+- Microphone. The dot comes from Android's list of recordings, which has no app names in it.
+- Files. Backup and restore use Android's own file picker.
+- Exact alarms. A pause that ends a few minutes late does no harm.
+
+## Rules for new features
+
+1. Add the permission to `Perm` with a reason a user understands, and to this file.
+2. Ask when the user switches on what needs it, never at start.
+3. A feature that lacks its permission says so where it would be, with a way to turn it on.

@@ -8,6 +8,7 @@ object IslandStack {
     /** Whether the settings let this activity onto the island. */
     fun allowed(a: IslandActivity, s: IslandSettings): Boolean {
         if (a.pkg != null && a.pkg in s.blocked) return false
+        if (a.id.startsWith(SystemEvents.AGENDA_PREFIX)) return s.showCalendar
         return when (a.kind) {
             IslandKind.TIMER, IslandKind.ALARM -> s.showTimers
             IslandKind.MESSAGE -> s.showMessages
@@ -17,7 +18,9 @@ object IslandStack {
             IslandKind.NOTIFICATION -> if (a.id == NotifIndicator.ID) s.showIndicator else s.showOther
             IslandKind.ACTIVE -> s.showActive
             IslandKind.SYSTEM -> when {
-                a.id == SystemEvents.CAMERA_ID -> s.showCamera
+                a.id == SystemEvents.CAMERA_ID || a.id == SystemEvents.MIC_ID -> s.showCamera
+                a.id == SystemEvents.TORCH_ID -> s.showTorch
+                a.id.startsWith(SystemEvents.MODE_PREFIX) -> s.showModes
                 a.id.startsWith(SystemEvents.CONN_PREFIX) -> s.showConnections
                 else -> true
             }

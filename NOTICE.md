@@ -18,3 +18,7 @@ Smart Island bundles fonts under the SIL Open Font License; ThemeLab uses none o
 ## Other references
 
 ThemeLab's other island code is written fresh. Ideas, not code, came from ajitpal/dynamic-island-android (MIT), hrxhit/Dynamic-Island (MIT), Droidbubble (MIT) and Apple's Human Interface Guidelines for Live Activities.
+
+## Icons
+
+The icons of the menus and settings (`ui/UiIcons.kt`), and the phone and bell pictures of the island (`island/GlyphIcon.kt`), are Material Icons by Google, licensed under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). They are copied as path data; no icon library is bundled.

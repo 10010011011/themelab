@@ -1,5 +1,6 @@
 package app.themelab.launcher.island
 
+import android.os.BatteryManager
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -16,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +31,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -44,10 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -57,12 +67,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.themelab.launcher.theme.ThemeIsland
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
@@ -76,6 +92,9 @@ class IslandCallbacks(
     val onAction: (String, String) -> Unit,
     val onDismiss: (String) -> Unit,
     val onHaptic: () -> Unit,
+    val onReply: (String, String) -> Unit,
+    /** The text field of a message was opened or left, so the island needs or no longer needs the keyboard. */
+    val onTyping: (String, Boolean) -> Unit,
 )
 
 private val Muted = Color(0xFF8E8E93)
@@ -116,6 +135,7 @@ fun IslandOverlay(
     settings: IslandSettings,
     layout: IslandLayout,
     calibrating: Boolean,
+    look: ThemeIsland,
     cb: IslandCallbacks,
 ) {
     if (p.kind == PresentationKind.NONE) return
@@ -125,7 +145,7 @@ fun IslandOverlay(
     val height by animateDpAsState(p.heightDp.dp, morph, label = "islandH")
     val radiusDp = when (p.kind) {
         PresentationKind.DOT -> p.heightDp / 2f
-        PresentationKind.EXPANDED, PresentationKind.ALERT -> min(IslandMetrics.CARD_RADIUS_DP, p.heightDp / 2f)
+        PresentationKind.EXPANDED, PresentationKind.ALERT -> min(look.radius.toFloat(), p.heightDp / 2f)
         else -> layout.pillHeightDp / 2f
     }
     val radius by animateDpAsState(radiusDp.dp, morph, label = "islandR")
@@ -133,7 +153,7 @@ fun IslandOverlay(
     val fill = when {
         p.kind == PresentationKind.DOT -> Color.Transparent
         calibrating -> Color(0xFFD6D6D6)
-        else -> Color.Black
+        else -> Color(look.fill)
     }
 
     val appear = remember { Animatable(0f) }
@@ -214,7 +234,7 @@ fun IslandOverlay(
                     .requiredSize(p.widthDp.dp, p.heightDp.dp)
                     .graphicsLayer { alpha = appear.value },
             ) {
-                IslandContent(p, layout, scale, tick, cb)
+                IslandContent(p, layout, scale, tick, settings.idleInfo && !calibrating, cb)
             }
         }
     }
@@ -252,15 +272,35 @@ private fun swipe(p: Presentation, dx: Float, dy: Float, t: Float, cb: IslandCal
 }
 
 @Composable
-private fun IslandContent(p: Presentation, layout: IslandLayout, scale: Float, tick: Tick, cb: IslandCallbacks) {
+private fun IslandContent(p: Presentation, layout: IslandLayout, scale: Float, tick: Tick, idleInfo: Boolean, cb: IslandCallbacks) {
     when (p.kind) {
         PresentationKind.DOT -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFE6E6E6)))
         }
-        PresentationKind.IDLE, PresentationKind.NONE -> Unit
+        PresentationKind.IDLE -> if (idleInfo) IdleInfo(layout, scale)
+        PresentationKind.NONE -> Unit
         PresentationKind.COLLAPSED -> CompactRow(p, layout, scale, tick)
         PresentationKind.ALERT -> AlertContent(p, layout, scale, tick)
         PresentationKind.EXPANDED -> ExpandedContent(p, layout, scale, tick, cb)
+    }
+}
+
+/** Date and battery level beside the camera while nothing else is on. */
+@Composable
+private fun IdleInfo(layout: IslandLayout, scale: Float) {
+    val ctx = LocalContext.current
+    val minute by rememberTick(true, 60_000L)
+    val date = remember(minute.wallMs / 60_000L) { SimpleDateFormat("EEE d", Locale.getDefault()).format(Date(minute.wallMs)).take(IslandPresenter.IDLE_CHARS) }
+    val level = remember(minute.wallMs / 60_000L) {
+        ctx.getSystemService(BatteryManager::class.java)?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 0
+    }
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).padding(start = IslandMetrics.TEXT_INSET_DP.dp), contentAlignment = Alignment.CenterStart) { ValueText(date, BodyColor, scale) }
+        Spacer(Modifier.width(layout.gapDp.dp))
+        Box(Modifier.weight(1f).padding(end = IslandMetrics.TEXT_INSET_DP.dp), contentAlignment = Alignment.CenterEnd) {
+            // Phones that cannot tell the level answer with a number far below zero.
+            if (level in 0..100) ValueText("$level%", if (level <= 15) Color(IslandColors.RED) else BodyColor, scale)
+        }
     }
 }
 
@@ -312,8 +352,14 @@ private fun PairChip(a: IslandActivity, scale: Float, pillH: Float, tick: Tick, 
         Modifier.padding(start = if (leftSide) inset else 0.dp, end = if (leftSide) 0.dp else inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Mirrored: on both sides the icon fills the round end of the pill, and the value is next to the camera.
+        val value = !IslandChips.trailing(a, tick.wallMs).empty
+        if (!leftSide && value) {
+            TrailingValue(a, scale, tick)
+            Spacer(Modifier.width(IslandMetrics.ICON_TEXT_GAP_DP.dp))
+        }
         ActivityIcon(a, (IslandMetrics.ICON_DP * scale).dp)
-        if (!IslandChips.trailing(a, tick.wallMs).empty) {
+        if (leftSide && value) {
             Spacer(Modifier.width(IslandMetrics.ICON_TEXT_GAP_DP.dp))
             TrailingValue(a, scale, tick)
         }
@@ -540,7 +586,7 @@ private fun AlertContent(p: Presentation, layout: IslandLayout, scale: Float, ti
     } else {
         Column(Modifier.fillMaxSize()) {
             TopRow(
-                p.widthDp, 0f, layout.gapDp, layout.pillHeightDp, iconInset(layout.pillHeightDp, scale),
+                p.widthDp, 0f, layout.gapDp, layout.pillHeightDp, 16.dp,
                 left = { ActivityIcon(a, icon) },
                 right = { TrailingValue(a, scale, tick) },
             )
@@ -784,6 +830,67 @@ private fun RichBody(a: IslandActivity, cb: IslandCallbacks) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 a.actions.take(3).forEach { act -> ActionButton(act, 40.dp) { cb.onAction(a.id, act.id) } }
+            }
+        }
+        if (a.reply) ReplyRows(a, cb)
+    }
+}
+
+private val QUICK_ANSWERS = listOf("\uD83D\uDC4D", "OK", "Thanks!", "On my way", "Call you later")
+
+/** Answers that need no keyboard, and a field for the ones that do. */
+@Composable
+private fun ReplyRows(a: IslandActivity, cb: IslandCallbacks) {
+    var text by remember(a.id) { mutableStateOf("") }
+    var typing by remember(a.id) { mutableStateOf(false) }
+    val focus = remember(a.id) { FocusRequester() }
+    val send = { answer: String ->
+        if (answer.isNotBlank()) {
+            if (typing) cb.onTyping(a.id, false)
+            cb.onReply(a.id, answer)
+        }
+    }
+    DisposableEffect(a.id) { onDispose { if (typing) cb.onTyping(a.id, false) } }
+    LaunchedEffect(typing) {
+        if (!typing) return@LaunchedEffect
+        // The window has to be able to take the keyboard before the field asks for it.
+        delay(80)
+        runCatching { focus.requestFocus() }
+    }
+    Column(Modifier.fillMaxWidth().height(IslandMetrics.REPLY_H_DP.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QUICK_ANSWERS.forEach { answer -> TextPill(IslandAction(answer, Glyph.DOT, answer, text = true), { send(answer) }) }
+        }
+        Row(
+            Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp)).background(Soft).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (typing) {
+                    BasicTextField(
+                        text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp), cursorBrush = SolidColor(Color.White),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions { send(text) },
+                    )
+                }
+                if (text.isEmpty()) {
+                    BasicText(
+                        "Reply to ${a.title}",
+                        Modifier.fillMaxWidth().pointerInput(a.id) {
+                            detectTapGestures {
+                                typing = true
+                                cb.onTyping(a.id, true)
+                            }
+                        },
+                        style = TextStyle(color = Muted, fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (text.isNotBlank()) {
+                PressBox({ send(text) }, Modifier.size(32.dp).clip(CircleShape).background(Color(IslandColors.BLUE))) {
+                    GlyphIcon(Glyph.SEND, Color.White, Modifier.size(16.dp))
+                }
             }
         }
     }

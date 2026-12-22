@@ -1,18 +1,90 @@
 package app.themelab.launcher.logic
 
-/** Plain-text storage format for the home layout (no JSON, so it is unit testable on the JVM). */
+/**
+ * Plain-text storage format for the home layout (no JSON, so it is unit testable on the JVM).
+ * Lines and keys that a version does not know are skipped, so files from older and newer builds both load.
+ */
 object HomeCodec {
     private const val HEADER = "themelab-home v1"
+    private const val SHORT = 9
+    private const val LONG = 11
+
+    private fun flag(b: Boolean) = if (b) 1 else 0
+
+    private fun itemLine(tag: String, i: HomeItem): String {
+        val fields = arrayListOf<Any>(tag, i.kind.name, Esc.enc(i.id), Esc.enc(i.ref), i.page, i.col, i.row, i.spanX, i.spanY)
+        if (i.widgetId != 0 || i.children.isNotEmpty()) {
+            fields += i.widgetId
+            fields += i.children.joinToString("|") { Esc.enc(it) }
+        }
+        return fields.joinToString("\t")
+    }
 
     fun encode(state: HomeState): String = buildString {
+        val c = state.config
         appendLine(HEADER)
-        appendLine("cols=${state.config.cols}")
-        appendLine("rows=${state.config.rows}")
-        appendLine("labels=${if (state.config.showLabels) 1 else 0}")
-        appendLine("drawer=${state.config.drawer.name}")
-        for (i in state.items) {
-            val fields = listOf("item", i.kind.name, i.id, i.ref, i.page, i.col, i.row, i.spanX, i.spanY)
-            appendLine(fields.joinToString("\t"))
+        appendLine("cols=${c.cols}")
+        appendLine("rows=${c.rows}")
+        appendLine("labels=${flag(c.showLabels)}")
+        appendLine("drawer=${c.drawer.name}")
+        appendLine("iconScale=${c.iconScale}")
+        appendLine("drawerCols=${c.drawerCols}")
+        appendLine("dockBg=${flag(c.dockBackground)}")
+        appendLine("locked=${flag(c.locked)}")
+        appendLine("dots=${flag(c.dots)}")
+        appendLine("suggest=${flag(c.suggestions)}")
+        appendLine("newApps=${flag(c.addNewApps)}")
+        appendLine("swipeDown=${c.swipeDown.name}")
+        appendLine("doubleTap=${c.doubleTap.name}")
+        appendLine("theme=${c.themeId}")
+        appendLine("iconShape=${c.iconShape}")
+        appendLine("iconLook=${c.iconLook}")
+        appendLine("iconPack=${c.iconPack}")
+        state.items.forEach { appendLine(itemLine("item", it)) }
+        state.dock?.let { dock ->
+            appendLine("dockSet=1")
+            dock.forEach { appendLine(itemLine("dock", it)) }
+        }
+        state.hidden.sorted().forEach { appendLine("hidden\t${Esc.enc(it)}") }
+        state.names.toSortedMap().forEach { (key, name) -> appendLine("name\t${Esc.enc(key)}\t${Esc.enc(name)}") }
+    }
+
+    private fun item(line: String): HomeItem? {
+        val p = line.split('\t')
+        if (p.size != SHORT && p.size != LONG) return null
+        val kind = ItemKind.entries.firstOrNull { it.name == p[1] } ?: return null
+        val n = (4..8).map { p[it].toIntOrNull() ?: -1 }
+        if (n.any { it < 0 } || n[3] < 1 || n[4] < 1) return null
+        val children = p.getOrNull(10).orEmpty().split('|').filter { it.isNotEmpty() }.map { Esc.dec(it) }
+        if (kind == ItemKind.FOLDER && children.isEmpty()) return null
+        return HomeItem(
+            Esc.dec(p[2]), kind, Esc.dec(p[3]), n[0], n[1], n[2], n[3], n[4],
+            children = children, widgetId = p.getOrNull(9)?.toIntOrNull() ?: 0,
+        )
+    }
+
+    private fun option(c: HomeConfig, key: String, value: String): HomeConfig {
+        val n = value.toIntOrNull()
+        fun gesture(old: GestureAction) = GestureAction.entries.firstOrNull { it.name == value } ?: old
+        return when (key) {
+            "cols" -> n?.takeIf { it in 3..6 }?.let { c.copy(cols = it) } ?: c
+            "rows" -> n?.takeIf { it in 3..8 }?.let { c.copy(rows = it) } ?: c
+            "labels" -> c.copy(showLabels = value != "0")
+            "drawer" -> DrawerStyle.entries.firstOrNull { it.name == value }?.let { c.copy(drawer = it) } ?: c
+            "iconScale" -> n?.let { c.copy(iconScale = it.coerceIn(70, 130)) } ?: c
+            "drawerCols" -> n?.let { c.copy(drawerCols = it.coerceIn(3, 6)) } ?: c
+            "dockBg" -> c.copy(dockBackground = value != "0")
+            "locked" -> c.copy(locked = value == "1")
+            "dots" -> c.copy(dots = value != "0")
+            "suggest" -> c.copy(suggestions = value != "0")
+            "newApps" -> c.copy(addNewApps = value == "1")
+            "swipeDown" -> c.copy(swipeDown = gesture(c.swipeDown))
+            "doubleTap" -> c.copy(doubleTap = gesture(c.doubleTap))
+            "theme" -> c.copy(themeId = value.ifEmpty { "stock" })
+            "iconShape" -> c.copy(iconShape = value)
+            "iconLook" -> c.copy(iconLook = value)
+            "iconPack" -> c.copy(iconPack = value)
+            else -> c
         }
     }
 
@@ -21,29 +93,29 @@ object HomeCodec {
         if (lines.firstOrNull()?.trim() != HEADER) return null
         var config = HomeConfig()
         val items = ArrayList<HomeItem>()
+        val dock = ArrayList<HomeItem>()
+        val hidden = LinkedHashSet<String>()
+        val names = LinkedHashMap<String, String>()
+        var dockSet = false
         for (line in lines.drop(1)) {
             if (line.isBlank()) continue
-            if (line.startsWith("item\t")) {
-                val p = line.split('\t')
-                if (p.size != 9) continue
-                val kind = ItemKind.entries.firstOrNull { it.name == p[1] } ?: continue
-                val n = (4..8).map { p[it].toIntOrNull() ?: -1 }
-                if (n.any { it < 0 } || n[3] < 1 || n[4] < 1) continue
-                items.add(HomeItem(p[2], kind, p[3], n[0], n[1], n[2], n[3], n[4]))
-            } else {
-                val eq = line.indexOf('=')
-                if (eq <= 0) continue
-                val key = line.substring(0, eq)
-                val value = line.substring(eq + 1).trim()
-                config = when (key) {
-                    "cols" -> value.toIntOrNull()?.takeIf { it in 3..6 }?.let { config.copy(cols = it) } ?: config
-                    "rows" -> value.toIntOrNull()?.takeIf { it in 3..8 }?.let { config.copy(rows = it) } ?: config
-                    "labels" -> config.copy(showLabels = value != "0")
-                    "drawer" -> DrawerStyle.entries.firstOrNull { it.name == value }?.let { config.copy(drawer = it) } ?: config
-                    else -> config
+            when {
+                line.startsWith("item\t") -> item(line)?.let { items += it }
+                line.startsWith("dock\t") -> item(line)?.let { dock += it }
+                line.startsWith("hidden\t") -> hidden += Esc.dec(line.substringAfter('\t'))
+                line.startsWith("name\t") -> {
+                    val p = line.split('\t')
+                    if (p.size == 3) names[Esc.dec(p[1])] = Esc.dec(p[2])
+                }
+                else -> {
+                    val eq = line.indexOf('=')
+                    if (eq <= 0) continue
+                    val key = line.substring(0, eq)
+                    val value = line.substring(eq + 1).trim()
+                    if (key == "dockSet") dockSet = value == "1" else config = option(config, key, value)
                 }
             }
         }
-        return HomeState(config, items)
+        return HomeState(config, items, if (dockSet) dock else null, hidden, names)
     }
 }

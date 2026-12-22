@@ -17,7 +17,7 @@ object ShizukuStatus {
     }
 
     fun describe(s: ShizukuState): String = when (s) {
-        ShizukuState.NOT_INSTALLED -> "Shizuku is not installed. It is optional: it lets ThemeLab switch things on for you, and later change system settings for themes."
+        ShizukuState.NOT_INSTALLED -> "Shizuku is not installed. It is optional: it lets ThemeLab switch things on for you, and pause apps in Android itself."
         ShizukuState.NOT_RUNNING -> "Shizuku is installed but not running. Open it and start it (wireless debugging or root)."
         ShizukuState.TOO_OLD -> "The installed Shizuku is too old. Update it."
         ShizukuState.NEEDS_PERMISSION -> "Shizuku is running. Allow ThemeLab to use it."
@@ -27,11 +27,14 @@ object ShizukuStatus {
 }
 
 /**
- * The only commands ThemeLab sends through Shizuku. Each is a fixed argument list (no shell, no quoting), built from
- * ThemeLab's own component names, so nothing a user or another app types can reach a command.
+ * The only commands ThemeLab sends through Shizuku. Each is a fixed argument list (no shell, no quoting). The one thing
+ * that varies is a package name, and only a string that is a valid package name gets into a command.
  */
 object ShizukuCommands {
     private const val ACCESSIBILITY = "enabled_accessibility_services"
+    private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
+
+    private fun pkg(name: String): String? = name.takeIf { it.length < 256 && PACKAGE.matches(it) }
 
     fun getAccessibility() = listOf("settings", "get", "secure", ACCESSIBILITY)
 
@@ -49,6 +52,28 @@ object ShizukuCommands {
 
     /** The posted notifications, to report how the clock app builds its own. */
     fun dumpNotifications() = listOf("dumpsys", "notification", "--noredact")
+
+    /** What Android's "Allow restricted settings" menu entry does (Android 13 and newer, sideloaded apps). */
+    fun allowRestricted(own: String) = listOf("appops", "set", own, "ACCESS_RESTRICTED_SETTINGS", "allow")
+
+    fun allowUsage(own: String) = listOf("appops", "set", own, "GET_USAGE_STATS", "allow")
+
+    fun allowWidgets(own: String) = listOf("appwidget", "grantbind", "--package", own, "--user", "0")
+
+    /** Gives a runtime permission that the manifest asks for. */
+    fun grant(own: String, permission: String) = listOf("pm", "grant", own, permission)
+
+    /** Null for anything that is not a package name. */
+    fun suspend(target: String): List<String>? = pkg(target)?.let { listOf("pm", "suspend", "--user", "0", it) }
+
+    fun unsuspend(target: String): List<String>? = pkg(target)?.let { listOf("pm", "unsuspend", "--user", "0", it) }
+
+    /** Key 223 is "sleep": it turns the screen off and locks, and never turns it on. */
+    fun lockScreen() = listOf("input", "keyevent", "223")
+
+    fun openNotifications() = listOf("cmd", "statusbar", "expand-notifications")
+
+    fun openQuickSettings() = listOf("cmd", "statusbar", "expand-settings")
 
     /** "pkg/.Class" and "pkg/pkg.Class" name the same component. */
     private fun full(component: String): String {

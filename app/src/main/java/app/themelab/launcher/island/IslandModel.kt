@@ -2,7 +2,8 @@ package app.themelab.launcher.island
 
 import java.util.Locale
 
-enum class Glyph { BOLT, NOTE, TIMER, PHONE, BELL, PLAY, PAUSE, NEXT, PREV, STOP, DOT, MESSAGE, NAV, CLOSE, CHECK, PLUS, HANGUP }
+enum class Glyph { BOLT, NOTE, TIMER, PHONE, BELL, PLAY, PAUSE, NEXT, PREV, STOP, DOT, MESSAGE, NAV, CLOSE, CHECK, PLUS, HANGUP,
+    WIFI, BLUETOOTH, HEADPHONES, MIC, TORCH, MOON, PLANE, BATTERY, CALENDAR, SEND }
 
 /** Higher priority wins the island. Calls beat everything. */
 enum class IslandKind(val priority: Int) {
@@ -84,6 +85,8 @@ data class IslandActivity(
     val autoExpand: Boolean = false,
     /** A persistent activity that removes itself after this long, used by previews. */
     val lifetimeMs: Long = 0L,
+    /** The message can be answered from its open card. */
+    val reply: Boolean = false,
 )
 
 enum class IslandMode { COLLAPSED, EXPANDED, HIDDEN }
@@ -130,8 +133,20 @@ data class IslandSettings(
     val showActive: Boolean = true,
     /** A short pop-up when Wi-Fi, Bluetooth audio or headphones connect. */
     val showConnections: Boolean = true,
-    /** A quiet indicator while a camera is in use. */
+    /** A quiet indicator while a camera or the microphone is in use. */
     val showCamera: Boolean = true,
+    /** The flashlight while it is on, with a button to turn it off. */
+    val showTorch: Boolean = true,
+    /** Do Not Disturb, battery saver and aeroplane mode, as a short pop-up when they change. */
+    val showModes: Boolean = true,
+    /** A count-down to the next calendar event. */
+    val showCalendar: Boolean = true,
+    /** Answer messages from the open card. */
+    val reply: Boolean = true,
+    /** Stay away while an app hides the status bar (games, videos). */
+    val hideFullscreen: Boolean = true,
+    /** Date and battery level on the pill at rest. */
+    val idleInfo: Boolean = false,
     /** Apps that never show on the island. */
     val blocked: Set<String> = emptySet(),
     /** Priority apps: they pop up whatever their importance, and their ongoing notifications become live activities. */

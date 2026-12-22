@@ -28,6 +28,10 @@ object NotifIndicator {
         return true
     }
 
+    /** Whether a notification puts a dot on its app's icon. [canBadge] is what the user chose for its channel. */
+    fun dot(n: NotifSnapshot, canBadge: Boolean, ownPkg: String): Boolean =
+        canBadge && n.pkg != ownPkg && !n.ongoing && !n.groupSummary && !n.mediaSession && n.importance !in 0..1
+
     /** The one activity that stands for every waiting notification; null when none waits. It holds no notification text. */
     fun activity(entries: Collection<Entry>): IslandActivity? {
         if (entries.isEmpty()) return null

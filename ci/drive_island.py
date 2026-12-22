@@ -109,12 +109,11 @@ def main():
     d.tap(entry)
     time.sleep(1.5)
     d.shot("i0-settings")
-    d.check("settings see the accessibility service", d.find("Accessibility service: on") is not None)
-    info = [n["text"] for n in d.nodes() if n["text"].startswith("Android reports")]
-    print("INFO camera detection:", info[:1], flush=True)
-    print("INFO notification access:", [n["text"] for n in d.nodes() if n["text"].startswith("Notification access")][:1], flush=True)
-    for label in ("Island on", "Demo on"):
-        node = d.find(label)
+    # The service is on and notification access is not yet, so exactly one of the two says On.
+    states = [n["text"] for n in d.nodes() if n["text"] in ("On", "Off")]
+    d.check("settings see the accessibility service", "On" in states, str(states))
+    for label in ("Show the island", "Demo activities"):
+        node = d.find_scroll(label, w, h)
         if d.check(f"settings offer {label}", node is not None):
             d.tap(node)
             time.sleep(0.6)

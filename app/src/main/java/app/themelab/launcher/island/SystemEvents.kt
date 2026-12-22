@@ -1,15 +1,22 @@
 package app.themelab.launcher.island
 
-/** Pop-ups and indicators for things the phone does by itself: connections and the camera. Pure. */
+/** Pop-ups and indicators for things the phone does by itself: connections, modes, the camera and the microphone. Pure. */
 object SystemEvents {
     const val CAMERA_ID = "sys:camera"
+    const val MIC_ID = "sys:mic"
+    const val TORCH_ID = "sys:torch"
+    const val MODE_PREFIX = "mode:"
+    const val AGENDA_PREFIX = "agenda:"
     const val CONN_PREFIX = "conn:"
     const val CONNECT_POPUP_MS = 3_500L
+    private const val MODE_POPUP_MS = 2_200L
 
     /** The same kind of connection is announced at most this often, so a flapping link does not keep popping up. */
     const val COOLDOWN_MS = 20_000L
 
     enum class Link { WIFI, BLUETOOTH, HEADPHONES }
+
+    enum class Mode { SILENCE, SAVER, AIRPLANE }
 
     /**
      * What an audio output that was just added is. The numbers are the AudioDeviceInfo.TYPE_ constants:
@@ -23,8 +30,8 @@ object SystemEvents {
 
     fun shouldAnnounce(lastMs: Long, nowMs: Long): Boolean = lastMs == 0L || nowMs - lastMs >= COOLDOWN_MS
 
-    /** A short pop-up, like the charging one. [name] is the device when Android tells it. */
-    fun connected(link: Link, name: String): IslandActivity {
+    /** A short pop-up, like the charging one. [name] is the device when Android tells it, [battery] its charge. */
+    fun connected(link: Link, name: String, battery: Int? = null): IslandActivity {
         val (key, title) = when (link) {
             Link.WIFI -> "wifi" to "Wi-Fi connected"
             Link.BLUETOOTH -> "bluetooth" to "Bluetooth connected"
@@ -32,8 +39,12 @@ object SystemEvents {
         }
         return IslandActivity(
             id = CONN_PREFIX + key, kind = IslandKind.SYSTEM,
-            glyph = if (link == Link.HEADPHONES) Glyph.NOTE else Glyph.CHECK,
-            title = title, subtitle = name.trim(), transientMs = CONNECT_POPUP_MS,
+            glyph = when (link) {
+                Link.WIFI -> Glyph.WIFI
+                Link.BLUETOOTH -> Glyph.BLUETOOTH
+                Link.HEADPHONES -> Glyph.HEADPHONES
+            },
+            title = title, subtitle = name.trim(), compactText = battery?.let { "$it%" }.orEmpty(), transientMs = CONNECT_POPUP_MS,
             accent = if (link == Link.HEADPHONES) IslandColors.WHITE else IslandColors.BLUE,
         )
     }
@@ -42,4 +53,27 @@ object SystemEvents {
     fun camera(): IslandActivity = IslandActivity(
         id = CAMERA_ID, kind = IslandKind.SYSTEM, glyph = Glyph.DOT, title = "Camera in use", accent = IslandColors.GREEN,
     )
+
+    /** The same for the microphone. Android does not say which app it is. */
+    fun microphone(): IslandActivity = IslandActivity(
+        id = MIC_ID, kind = IslandKind.SYSTEM, glyph = Glyph.MIC, title = "Microphone in use", accent = IslandColors.ORANGE,
+    )
+
+    fun torch(): IslandActivity = IslandActivity(
+        id = TORCH_ID, kind = IslandKind.SYSTEM, glyph = Glyph.TORCH, title = "Flashlight", subtitle = "On", compactText = "On",
+        actions = listOf(IslandAction("off", Glyph.DOT, "Turn off", text = true)), accent = IslandColors.BLUE,
+    )
+
+    /** A mode of the phone that was switched on or off. */
+    fun mode(mode: Mode, on: Boolean): IslandActivity {
+        val (title, glyph, accent) = when (mode) {
+            Mode.SILENCE -> Triple("Do Not Disturb", Glyph.MOON, IslandColors.PURPLE)
+            Mode.SAVER -> Triple("Battery saver", Glyph.BATTERY, IslandColors.ORANGE)
+            Mode.AIRPLANE -> Triple("Aeroplane mode", Glyph.PLANE, IslandColors.ORANGE)
+        }
+        return IslandActivity(
+            id = MODE_PREFIX + mode.name, kind = IslandKind.SYSTEM, glyph = glyph, title = title, subtitle = if (on) "On" else "Off",
+            compactText = if (on) "On" else "Off", transientMs = MODE_POPUP_MS, accent = if (on) accent else IslandColors.WHITE,
+        )
+    }
 }

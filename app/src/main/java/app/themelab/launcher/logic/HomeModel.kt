@@ -1,18 +1,34 @@
 package app.themelab.launcher.logic
 
-enum class ItemKind { APP, WIDGET }
+/** What sits in a cell. WIDGET is drawn by ThemeLab itself, APPWIDGET is an Android widget of another app. */
+enum class ItemKind { APP, WIDGET, FOLDER, APPWIDGET, SHORTCUT }
 
 enum class DrawerStyle { SWIPE_UP, SIDE_TRAY, NONE }
+
+/** What a gesture on the empty home screen does. */
+enum class GestureAction(val label: String) {
+    NONE("Nothing"),
+    NOTIFICATIONS("Notifications"),
+    QUICK_SETTINGS("Quick settings"),
+    SEARCH("Search apps"),
+    LOCK("Lock the screen"),
+    FLASHLIGHT("Flashlight"),
+}
 
 data class HomeItem(
     val id: String,
     val kind: ItemKind,
+    /** APP: app key. WIDGET: native widget name. FOLDER: title. APPWIDGET: provider component. SHORTCUT: [ShortcutRef]. */
     val ref: String,
     val page: Int,
     val col: Int,
     val row: Int,
     val spanX: Int = 1,
     val spanY: Int = 1,
+    /** FOLDER: the app keys inside, in order. */
+    val children: List<String> = emptyList(),
+    /** APPWIDGET: the id Android gave the widget. 0 means it still has to be set up (after a restore, or placed by a theme). */
+    val widgetId: Int = 0,
 )
 
 data class GridSpec(val cols: Int, val rows: Int)
@@ -24,11 +40,91 @@ data class HomeConfig(
     val rows: Int = 6,
     val showLabels: Boolean = true,
     val drawer: DrawerStyle = DrawerStyle.SWIPE_UP,
+    /** Icon size in percent. */
+    val iconScale: Int = 100,
+    val drawerCols: Int = 4,
+    val dockBackground: Boolean = true,
+    /** Icons and widgets cannot be moved by accident. */
+    val locked: Boolean = false,
+    /** A dot on apps that have notifications. */
+    val dots: Boolean = true,
+    /** A row of often used apps on top of the drawer. */
+    val suggestions: Boolean = true,
+    /** Put newly installed apps on the home screen. */
+    val addNewApps: Boolean = false,
+    val swipeDown: GestureAction = GestureAction.NOTIFICATIONS,
+    val doubleTap: GestureAction = GestureAction.LOCK,
+    val themeId: String = "stock",
+    /** Empty means the theme decides. */
+    val iconShape: String = "",
+    val iconLook: String = "",
+    /** Package name of an icon pack, or empty. */
+    val iconPack: String = "",
 ) {
     val grid: GridSpec get() = GridSpec(cols, rows)
+
+    /** How many icons fit in the dock. */
+    val dockMax: Int get() = (cols + 1).coerceAtMost(6)
 }
 
 data class HomeState(
     val config: HomeConfig = HomeConfig(),
     val items: List<HomeItem> = emptyList(),
-)
+    /** Null until the first start has filled it with the phone, messages, browser and camera. */
+    val dock: List<HomeItem>? = null,
+    /** App keys that the drawer leaves out. */
+    val hidden: Set<String> = emptySet(),
+    /** Names the user gave to apps, by app key. */
+    val names: Map<String, String> = emptyMap(),
+) {
+    fun find(id: String): HomeItem? = items.firstOrNull { it.id == id } ?: dock.orEmpty().firstOrNull { it.id == id }
+
+    /** Every app key that already has a place on the home screen, in the dock or in a folder. */
+    fun placedApps(): Set<String> = (items + dock.orEmpty()).flatMap {
+        when (it.kind) {
+            ItemKind.APP -> listOf(it.ref)
+            ItemKind.FOLDER -> it.children
+            else -> emptyList()
+        }
+    }.toSet()
+}
+
+/** Text that may hold anything, made safe for the tab-separated files. */
+object Esc {
+    private const val SPECIAL = "%\t\n\r|,"
+
+    fun enc(s: String): String {
+        if (s.none { it in SPECIAL }) return s
+        return buildString { for (c in s) if (c in SPECIAL) append('%').append("%02X".format(c.code)) else append(c) }
+    }
+
+    fun dec(s: String): String {
+        if ('%' !in s) return s
+        val out = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            val code = if (s[i] == '%' && i + 3 <= s.length) s.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (code != null) {
+                out.append(code.toChar())
+                i += 3
+            } else {
+                out.append(s[i])
+                i++
+            }
+        }
+        return out.toString()
+    }
+}
+
+/** Names one pinned shortcut of an app ("New chat", a saved web page). */
+data class ShortcutRef(val pkg: String, val id: String, val user: Long) {
+    fun encode(): String = listOf(Esc.enc(pkg), Esc.enc(id), user.toString()).joinToString("|")
+
+    companion object {
+        fun decode(text: String): ShortcutRef? {
+            val p = text.split('|')
+            if (p.size != 3) return null
+            return ShortcutRef(Esc.dec(p[0]), Esc.dec(p[1]), p[2].toLongOrNull() ?: return null)
+        }
+    }
+}

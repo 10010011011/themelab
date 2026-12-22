@@ -211,7 +211,7 @@ object IslandSamples : IslandHandler {
             "message" -> IslandActivity(
                 id = PREFIX + "message", kind = IslandKind.MESSAGE, glyph = Glyph.MESSAGE, title = "Alex",
                 subtitle = "Messages", body = "Are we still on for dinner tonight? I booked a table for 7:30.",
-                transientMs = 6_000L, accent = IslandColors.GREEN,
+                transientMs = 6_000L, accent = IslandColors.GREEN, reply = true,
             )
             "call" -> IslandActivity(
                 id = PREFIX + "call", kind = IslandKind.CALL, glyph = Glyph.PHONE, title = "Sam Rivera",
@@ -243,4 +243,6 @@ object IslandSamples : IslandHandler {
         IslandHub.remove(activityId)
         return true
     }
+
+    override fun onReply(activityId: String, text: String): Boolean = activityId.startsWith(PREFIX)
 }

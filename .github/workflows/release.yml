@@ -1,0 +1,58 @@
+name: ThemeLab release
+
+# A version that stays: push a tag such as v0.2.0 and it becomes a normal release with the signed APK.
+#   git tag v0.2.0 && git push origin v0.2.0
+# The rolling "latest" and "ci-status" releases of the build workflow are not touched.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.1'
+
+      - name: The tag must name the version in the app
+        run: |
+          NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          if [ "v$NAME" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME, but app/build.gradle.kts says $NAME. Change versionName first."; exit 1
+          fi
+
+      - name: Stable signing key
+        run: |
+          base64 -d ci/themelab.p12.b64 > "$RUNNER_TEMP/themelab.p12"
+          printf 'storeFile=%s\nstorePassword=themelab\nkeyAlias=themelab\nkeyPassword=themelab\n' "$RUNNER_TEMP/themelab.p12" > keystore.properties
+
+      - name: Tests and release APK
+        run: gradle --no-daemon --console=plain :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Verify the signer
+        run: |
+          python3 ci/verify_signer.py app/build/outputs/apk/release/app-release.apk \
+            25:B6:D5:31:0E:5B:3E:9B:0E:B8:E2:75:1A:C3:71:DF:80:75:AC:81:CE:F8:3A:07:74:D6:AB:80:24:31:BF:CB
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          cp app/build/outputs/apk/release/app-release.apk "ThemeLab-$VERSION.apk"
+          # The part of CHANGELOG.md that belongs to this version.
+          awk -v v="## $VERSION" 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "ThemeLab $VERSION" > notes.md
+          gh release create "$GITHUB_REF_NAME" "ThemeLab-$VERSION.apk" --title "ThemeLab $VERSION" --notes-file notes.md

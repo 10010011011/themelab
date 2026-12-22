@@ -100,23 +100,50 @@ object ShizukuBridge {
         }
     }
 
+    /** Runs one command in the background and reports on the main thread. */
+    fun async(args: List<String>, done: (ShellResult) -> Unit = {}) {
+        io.execute {
+            val result = run(args)
+            main.post { done(result) }
+        }
+    }
+
     /** Switches on the island's accessibility service and notification access, the two steps otherwise done by hand. */
     fun enableIsland(context: Context, done: (String) -> Unit) {
         val app = context.applicationContext
-        val service = ComponentName(app, IslandAccessibilityService::class.java).flattenToString()
-        val listener = ComponentName(app, IslandNotificationListener::class.java).flattenToString()
         io.execute {
-            val current = run(ShizukuCommands.getAccessibility()).out
-            val put = run(ShizukuCommands.putAccessibility(ShizukuCommands.mergeService(current, service)))
-            val on = run(ShizukuCommands.accessibilityOn())
-            val allow = run(ShizukuCommands.allowListener(listener))
-            val alive = run(ShizukuCommands.keepAlive(app.packageName))
-            val lines = listOf(
-                if (put.code == 0 && on.code == 0) "Accessibility service: switched on" else "Accessibility service failed: " + put.out.ifEmpty { on.out },
-                if (allow.code == 0) "Notification access: switched on" else "Notification access failed: " + allow.out,
-                if (alive.code == 0) "Battery saving: ThemeLab is exempt" else "Battery exemption failed: " + alive.out,
-            )
+            val lines = islandSteps(app)
             main.post { done(lines.joinToString("\n")) }
         }
+    }
+
+    /** Everything [enableIsland] does, plus the optional permissions: calendar, nearby devices, calls, usage access and widgets. */
+    fun enableEverything(context: Context, permissions: List<String>, done: (String) -> Unit) {
+        val app = context.applicationContext
+        io.execute {
+            val lines = ArrayList(islandSteps(app))
+            val failed = permissions.filter { run(ShizukuCommands.grant(app.packageName, it)).code != 0 }
+            lines += if (failed.isEmpty()) "Permissions: allowed" else "Not allowed: " + failed.joinToString { it.substringAfterLast('.') }
+            lines += if (run(ShizukuCommands.allowUsage(app.packageName)).code == 0) "Usage access: switched on" else "Usage access failed"
+            lines += if (run(ShizukuCommands.allowWidgets(app.packageName)).code == 0) "Widgets: allowed" else "Widgets: Android will ask when you add one"
+            main.post { done(lines.joinToString("\n")) }
+        }
+    }
+
+    private fun islandSteps(app: Context): List<String> {
+        val service = ComponentName(app, IslandAccessibilityService::class.java).flattenToString()
+        val listener = ComponentName(app, IslandNotificationListener::class.java).flattenToString()
+        // Sideloaded apps on Android 13 and newer are not allowed to have these two until this is set. Older ones do not know it.
+        run(ShizukuCommands.allowRestricted(app.packageName))
+        val current = run(ShizukuCommands.getAccessibility()).out
+        val put = run(ShizukuCommands.putAccessibility(ShizukuCommands.mergeService(current, service)))
+        val on = run(ShizukuCommands.accessibilityOn())
+        val allow = run(ShizukuCommands.allowListener(listener))
+        val alive = run(ShizukuCommands.keepAlive(app.packageName))
+        return listOf(
+            if (put.code == 0 && on.code == 0) "Accessibility service: switched on" else "Accessibility service failed: " + put.out.ifEmpty { on.out },
+            if (allow.code == 0) "Notification access: switched on" else "Notification access failed: " + allow.out,
+            if (alive.code == 0) "Battery saving: ThemeLab is exempt" else "Battery exemption failed: " + alive.out,
+        )
     }
 }

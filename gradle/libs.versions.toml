@@ -4,8 +4,10 @@ agp = "9.4.1"
 composeBom = "2026.09.00"
 composePlugin = "2.4.20"
 coreKtx = "1.19.0"
+json = "20260814"
 junit = "4.13.2"
 lifecycleCompose = "2.11.0"
+robolectric = "4.18.1"
 shizuku = "13.1.5"
 
 [plugins]
@@ -18,8 +20,12 @@ compose-bom = { module = "androidx.compose:compose-bom-alpha", version.ref = "co
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+json = { module = "org.json:json", version.ref = "json" }
 junit = { module = "junit:junit", version.ref = "junit" }
 lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleCompose" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }

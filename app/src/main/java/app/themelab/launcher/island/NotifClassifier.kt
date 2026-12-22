@@ -66,6 +66,7 @@ object IslandColors {
     const val ORANGE = 0xFFFF9F0A.toInt()
     const val RED = 0xFFFF453A.toInt()
     const val BLUE = 0xFF0A84FF.toInt()
+    const val PURPLE = 0xFFBF5AF2.toInt()
     const val WHITE = 0xFFFFFFFF.toInt()
 
     /** An app colour that can be read on black, or the fallback when it is missing or too dark. */
@@ -210,7 +211,7 @@ object NotifClassifier {
             if (!priority && !(s.popMessages && !silent)) return skip("message without a pop-up (it counts in the marker)")
             if (!recent) return skip("not a new message (older than 15 s, or there at start-up)")
             if (!priority) gate(n)?.let { return skip(it) }
-            return message(n, id, title, text)
+            return message(n, s, id, title, text)
         }
         if (n.ongoing) return active(n, s, id, title, text)
         if (!silent && (s.showOther || priority)) {
@@ -344,7 +345,7 @@ object NotifClassifier {
         return show(a, routes, "live|$title|$text|$progress|$short")
     }
 
-    private fun message(n: NotifSnapshot, id: String, title: String, text: String): Verdict {
+    private fun message(n: NotifSnapshot, s: IslandSettings, id: String, title: String, text: String): Verdict {
         val last = n.messages.lastOrNull()
         val sender = last?.sender.orEmpty().trim()
         val who: String
@@ -357,11 +358,12 @@ object NotifClassifier {
             body = text
         }
         if (who.isBlank() && body.isBlank()) return skip("empty message")
+        val answer = n.buttons.firstOrNull { it.reply }?.takeIf { s.reply }
         val a = IslandActivity(
             id = id, kind = IslandKind.MESSAGE, glyph = Glyph.MESSAGE, title = who.ifBlank { n.appLabel },
             subtitle = n.appLabel, body = body, transientMs = MESSAGE_PEEK_MS, pkg = n.pkg,
-            accent = IslandColors.GREEN,
+            accent = IslandColors.GREEN, reply = answer != null,
         )
-        return show(a, emptyMap(), "msg|${a.title}|$body|${last?.timeMs ?: n.postTimeMs}")
+        return show(a, answer?.let { mapOf("reply" to "reply:${it.index}") }.orEmpty(), "msg|${a.title}|$body|${last?.timeMs ?: n.postTimeMs}")
     }
 }

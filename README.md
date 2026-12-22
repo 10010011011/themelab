@@ -1,17 +1,48 @@
 # ThemeLab
 
-An Android home-screen launcher (Android 12+) that replaces the stock launcher: themes, native widgets, Dynamic Island, air gestures, timed tasks and an offline web space.
+An Android home screen (Android 12 and newer) with a Dynamic Island. It replaces the stock launcher and is built to carry whole themes.
 
-Status: stages A (real home) and B (editable home: pages, drag and drop, add from drawer, grid settings, drawer styles) are done and emulator-verified. Plan and decisions: `docs/THEMELAB.md`.
+Version 0.2.0 finishes phase one: the launcher and the island work as a daily home screen. Phase two adds the theme designs; the format they use is ready (`docs/THEMES.md`).
+
+## What it does
+
+- **Home screen.** Drag icons, folders, shortcuts and widgets anywhere: across pages, into the dock, out of a folder, straight from the drawer. Others make room, and removing can be undone.
+- **Long press.** App info, pause for today, widgets, and what the app itself offers (Search, New chat, Inbox). A shortcut can be dragged onto the home screen.
+- **Widgets.** Every widget on the phone, with previews, the app's own setup screen, resizing and later changes. ThemeLab's own clock, calendar, music, battery and search widgets follow the theme.
+- **Dynamic Island.** Music, calls, timers, navigation, messages with reply, calendar, connections with battery level, camera and microphone dots, flashlight, Do Not Disturb.
+- **The rest of a launcher.** Drawer with search, suggestions and work apps, folders in two sizes, icon shapes, icon packs, notification dots, gestures, hidden apps, backup.
+
+ThemeLab has no internet permission, so nothing it reads can leave the phone. The build fails if a library tries to add it.
 
 ## Install
 
-1. Releases -> `latest` -> `ThemeLab.apk` (release build, recommended). `ThemeLab-debug.apk` is the slower debug build. Updates install over the old build and keep your layout.
+1. Releases -> `latest` -> `ThemeLab.apk`. Updates install over the old build and keep your layout.
 2. Open ThemeLab -> Set as home app.
-3. Switch back any time: Settings -> Apps -> Default apps -> Home app.
+3. Home settings -> Permissions shows what each permission is for. The home screen works without any.
 
-Every build is tested on an Android 12 emulator (add, drag, restart, remove, settings, drawer styles); screenshots and the verdict are attached to the `latest` release.
+Switch back any time: Settings -> Apps -> Default apps -> Home app.
+
+## Build
+
+Java 21 and Gradle 9.6.1 (there is no wrapper in the repo):
+
+```
+gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+The tests also save a picture of every screen in `app/build/shots`, so a change can be looked at without a phone.
+
+## Notes
+
+| File | What is in it |
+|---|---|
+| `docs/THEMELAB.md` | Goal, decisions, stages, code map, rules. Start here |
+| `docs/PHASE-ONE.md` | What phase one changed and why, what was checked, what still needs a phone |
+| `docs/THEMES.md` | How to add a theme |
+| `docs/PERMISSIONS.md` | Every permission, and what works without it |
+| `docs/GITHUB.md` | The workflows, and how to publish a version |
+| `docs/ISLAND-V2.md`, `docs/SHIZUKU.md` | The island and the optional Shizuku link in detail |
 
 ## Licence
 
-ThemeLab is licensed under the GNU GPL v3 (https://www.gnu.org/licenses/gpl-3.0.html). Parts of the island's camera reading are derived from Smart Island by Animesh Gupta (GPL-3.0); see `NOTICE.md`.
+GNU GPL v3, see `LICENSE`. Parts of the island's camera reading come from Smart Island by Animesh Gupta (GPL-3.0); see `NOTICE.md`.

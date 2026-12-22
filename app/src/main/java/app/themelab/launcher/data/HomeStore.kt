@@ -1,6 +1,8 @@
 package app.themelab.launcher.data
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,32 +19,65 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
-/** Home layout and settings: observable state, saved to a small text file off the main thread. */
-class HomeStore(context: Context) {
-
-    private val file = File(context.applicationContext.filesDir, "home.txt")
+/** A small text file that is replaced as a whole, so a crash or an empty battery never leaves half of it. */
+class SafeFile(context: Context, name: String) {
+    private val file = AtomicFile(File(context.applicationContext.filesDir, name))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val writeLock = Mutex()
+    private val lock = Mutex()
     private val pending = AtomicReference<String?>(null)
+
+    fun read(): String? = runCatching { file.readFully().decodeToString() }.getOrNull()
+
+    /** Saves off the main thread. Of several texts that are waiting only the newest is written. */
+    fun write(text: String) {
+        pending.set(text)
+        scope.launch {
+            lock.withLock {
+                val next = pending.getAndSet(null) ?: return@withLock
+                val out = runCatching { file.startWrite() }.getOrNull() ?: return@withLock
+                try {
+                    out.write(next.encodeToByteArray())
+                    file.finishWrite(out)
+                } catch (e: Exception) {
+                    Log.w("ThemeLab", "could not save", e)
+                    file.failWrite(out)
+                }
+            }
+        }
+    }
+}
+
+/** Home layout and settings: observable state, saved off the main thread. */
+class HomeStore(context: Context) {
+    private val file = SafeFile(context, "home.txt")
+    private var before: HomeState? = null
 
     var state by mutableStateOf(load())
         private set
 
-    private fun load(): HomeState {
-        val saved = runCatching { HomeCodec.decode(file.readText()) }.getOrNull()
-        return saved ?: HomeState(items = listOf(HomeItem("w:clock", ItemKind.WIDGET, "clock", 0, 0, 0, 4, 2)))
-    }
+    private fun load(): HomeState = file.read()?.let { HomeCodec.decode(it) }
+        ?: HomeState(items = listOf(HomeItem("w:clock", ItemKind.WIDGET, "clock", 0, 0, 0, 4, 2)))
 
     fun update(transform: (HomeState) -> HomeState) {
         val next = transform(state)
         if (next == state) return
         state = next
-        pending.set(HomeCodec.encode(next))
-        scope.launch {
-            writeLock.withLock {
-                val text = pending.getAndSet(null) ?: return@withLock
-                runCatching { file.writeText(text) }
-            }
-        }
+        file.write(HomeCodec.encode(next))
     }
+
+    /** Like [update], for a change that the user can take back with [undo]. */
+    fun updateWithUndo(transform: (HomeState) -> HomeState) {
+        val old = state
+        update(transform)
+        before = old.takeIf { it != state }
+    }
+
+    /** Puts the layout back as it was before the last [updateWithUndo]; settings changed since then stay. */
+    fun undo() {
+        val old = before ?: return
+        before = null
+        update { it.copy(items = old.items, dock = old.dock, hidden = old.hidden, names = old.names) }
+    }
+
+    fun export(): String = HomeCodec.encode(state)
 }

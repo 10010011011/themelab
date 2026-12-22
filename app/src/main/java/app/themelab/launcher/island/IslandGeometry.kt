@@ -59,6 +59,8 @@ object IslandMetrics {
     /** The album art (or the app icon) in the expanded music card. */
     const val MEDIA_ART_DP = 56f
     const val CALL_GAP_DP = 8f
+    /** Quick answers and the text field under a message. */
+    const val REPLY_H_DP = 96f
 }
 
 /** What the correction made of the rectangle that Android reports for the camera. */
@@ -188,6 +190,7 @@ object IslandGeometry {
                 var h = top + richTextRowDp(a)
                 if (a.progress != null) h += IslandMetrics.BAR_H_DP
                 if (a.actions.isNotEmpty()) h += IslandMetrics.ACTION_ROW_H_DP
+                if (a.reply) h += IslandMetrics.REPLY_H_DP
                 h + bottom
             }
         }
