@@ -99,6 +99,26 @@ data class IslandUiState(
 
 enum class AnchorMode { AUTO, CENTER, LEFT, RIGHT }
 
+/** The limits of the opened card's size, and ready-made sizes. */
+object IslandCard {
+    const val MIN_W = 260
+    const val MAX_W = 600
+    const val MAX_EXTRA_H = 160
+    const val MIN_RADIUS = 8
+    const val MAX_RADIUS = 60
+    const val SIDE = 20
+    const val MIN_SIDE = 8
+    const val MAX_SIDE = 36
+
+    /** Name and what it does to the settings. [screenDp] is the width of the screen. */
+    fun presets(screenDp: Int): List<Pair<String, (IslandSettings) -> IslandSettings>> = listOf(
+        "Standard" to { s -> s.copy(cardW = 0, cardExtraH = 0, cardRadius = 0, cardSide = SIDE) },
+        "Roomy" to { s -> s.copy(cardW = 0, cardExtraH = 32, cardRadius = 0, cardSide = 24) },
+        "Wide" to { s -> s.copy(cardW = (screenDp - 12).coerceIn(MIN_W, MAX_W), cardExtraH = 16, cardRadius = 40, cardSide = 24) },
+        "Edge to edge" to { s -> s.copy(cardW = (screenDp - 8).coerceIn(MIN_W, MAX_W), cardExtraH = 40, cardRadius = 44, cardSide = 28) },
+    )
+}
+
 data class IslandSettings(
     val enabled: Boolean = false,
     val idlePill: Boolean = false,
@@ -147,6 +167,14 @@ data class IslandSettings(
     val hideFullscreen: Boolean = true,
     /** Date and battery level on the pill at rest. */
     val idleInfo: Boolean = false,
+    /** Width of the opened card in dp. 0 means automatic. */
+    val cardW: Int = 0,
+    /** Room added to the height of the opened card, in dp. */
+    val cardExtraH: Int = 0,
+    /** Corner radius of the opened card in dp. 0 means the theme decides. */
+    val cardRadius: Int = 0,
+    /** Space between the sides of the opened card and what is in it, in dp. */
+    val cardSide: Int = IslandCard.SIDE,
     /** Apps that never show on the island. */
     val blocked: Set<String> = emptySet(),
     /** Priority apps: they pop up whatever their importance, and their ongoing notifications become live activities. */

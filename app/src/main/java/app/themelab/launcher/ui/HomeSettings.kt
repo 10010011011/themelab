@@ -41,6 +41,8 @@ import app.themelab.launcher.logic.DrawerStyle
 import app.themelab.launcher.logic.GestureAction
 import app.themelab.launcher.logic.HomeConfig
 import app.themelab.launcher.logic.HomeLayout
+import app.themelab.launcher.logic.LeftPage
+import app.themelab.launcher.logic.Pages
 import app.themelab.launcher.system.Perm
 import app.themelab.launcher.system.ShizukuBridge
 import app.themelab.launcher.system.ShizukuState
@@ -69,7 +71,8 @@ fun HomeSettings(store: HomeStore, appState: AppState, env: ItemEnv, actions: Ho
         val old = store.state.config
         store.update { s ->
             val next = change(s.config)
-            s.copy(config = next, items = if (next.grid != s.config.grid) HomeLayout.fitToGrid(s.items, next.grid) else s.items)
+            val items = if (next.grid != s.config.grid) HomeLayout.fitToGrid(s.items, next.grid, next.autoRemovePages) else s.items
+            Pages.tidy(s.copy(config = next, items = items))
         }
         val new = store.state.config
         if (listOf(old.iconPack, old.iconShape, old.iconLook, old.themeId) != listOf(new.iconPack, new.iconShape, new.iconLook, new.themeId)) Lab.apps.refresh()
@@ -80,7 +83,7 @@ fun HomeSettings(store: HomeStore, appState: AppState, env: ItemEnv, actions: Ho
     LabPage(page.title, onDone = onClose, onBack = if (page == Page.HUB) null else ({ page = Page.HUB }), scroll = !lists) {
         when (page) {
             Page.HUB -> Hub(c, state.hidden.size, onPage = { page = it }, onScreen = onScreen)
-            Page.HOME -> HomePage(c, ::set)
+            Page.HOME -> HomePage(c, ::set, state.pageCount, onScreen)
             Page.DRAWER -> DrawerPage(c, ::set)
             Page.GESTURES -> GesturePage(c, ::set, actions)
             Page.LOOK -> LookPage(store, ::set)
@@ -97,7 +100,7 @@ private fun Hub(c: HomeConfig, hidden: Int, onPage: (Page) -> Unit, onScreen: (S
     Group {
         NavRow("Home screen", "Grid, labels, icon size, dock", UiIcons.Home, "${c.cols} \u00d7 ${c.rows}") { onPage(Page.HOME) }
         NavRow("App drawer", "Style, columns, suggestions", UiIcons.Apps) { onPage(Page.DRAWER) }
-        NavRow("Gestures", "Swipe down, double tap", UiIcons.Touch) { onPage(Page.GESTURES) }
+        NavRow("Gestures", "Swipe down, double tap, the left page", UiIcons.Touch) { onPage(Page.GESTURES) }
         NavRow("Theme and icons", "Theme packs, icon shape, icon packs", UiIcons.Palette) { onPage(Page.LOOK) }
     }
     Group {
@@ -113,7 +116,16 @@ private fun Hub(c: HomeConfig, hidden: Int, onPage: (Page) -> Unit, onScreen: (S
 }
 
 @Composable
-private fun HomePage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit) {
+private fun HomePage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit, pages: Int, onScreen: (Screen) -> Unit) {
+    Group {
+        SwitchRow("Taskbar", c.taskbar, "The row of favourite apps at the bottom. Off gives the pages more room; its icons are kept.") { v ->
+            set { it.copy(taskbar = v) }
+        }
+        SwitchRow("Remove empty pages automatically", c.autoRemovePages, "Off: an empty page stays until you remove it.") { v ->
+            set { it.copy(autoRemovePages = v) }
+        }
+        NavRow("Pages", "Add, move or remove pages", UiIcons.Apps, "$pages") { onScreen(Screen.Pages) }
+    }
     Group {
         ChoiceRow("Columns", listOf("3" to 3, "4" to 4, "5" to 5, "6" to 6), c.cols) { v -> set { it.copy(cols = v) } }
         ChoiceRow("Rows", listOf("5" to 5, "6" to 6, "7" to 7, "8" to 8), c.rows) { v -> set { it.copy(rows = v) } }
@@ -152,6 +164,12 @@ private fun GesturePage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit
     Group {
         ChoiceRow("Swipe down", all, c.swipeDown) { v -> set { it.copy(swipeDown = v) } }
         ChoiceRow("Double tap", all, c.doubleTap) { v -> set { it.copy(doubleTap = v) } }
+    }
+    Group {
+        ChoiceRow(
+            "Swipe right on the first page", LeftPage.entries.map { it.label to it }, c.leftPage,
+            "Google feed shows Google's own panel where Google allows it, otherwise ThemeLab's page slides in the same way. A swipe never opens an app.",
+        ) { v -> set { it.copy(leftPage = v) } }
     }
     if (GestureAction.LOCK in listOf(c.swipeDown, c.doubleTap) && !SystemActions.canLock()) {
         Group {

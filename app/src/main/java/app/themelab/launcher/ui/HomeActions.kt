@@ -45,6 +45,10 @@ open class HomeActions {
     open fun gesture(g: GestureAction): String? = null
     open fun open(intent: Intent) = Unit
     open fun ask(p: Perm) = Unit
+    /** Google's Discover panel drawn over the home screen, where the Google app allows it; null when there is none. */
+    open val feed: FeedOverlay? get() = null
+
+    open fun openGoogle() = Unit
     open fun backup() = Unit
     open fun restore() = Unit
 }
@@ -71,6 +75,7 @@ sealed interface Screen {
     data object Settings : Screen
     data object Island : Screen
     data object Permissions : Screen
+    data object Pages : Screen
 
     /** The widget picker, for one app or for all. */
     data class Widgets(val pkg: String?) : Screen
@@ -87,6 +92,9 @@ class HomeUi {
     var screen by mutableStateOf<Screen?>(null)
     var resizeId by mutableStateOf<String?>(null)
     var naming by mutableStateOf<Naming?>(null)
+
+    /** Set while several icons are being picked. */
+    var selection by mutableStateOf<SelectState?>(null)
 
     /** A paused app that was tapped. */
     var asleep by mutableStateOf<AppInfo?>(null)

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0
+
+**New**
+- Swipe right on the first page: Google's own feed panel where Google allows it (since Google app 17.82 only for launchers built into the system), otherwise ThemeLab's page with the date, battery, next event, waiting and often used apps slides in under your finger. A swipe never opens an app. Can be turned off.
+- Select multiple apps, from the long-press menu of the wallpaper or of an icon. Draw a box with your finger, tap to add or drop icons, drag the picked group anywhere (holding at an edge turns the page), or use Move here, Folder, Remove and New page. Done keeps the result with Undo, Cancel puts everything back.
+- Empty pages stay until you remove them. Edit pages: add, reorder, remove. "Remove empty pages automatically" brings the old behaviour back.
+- The taskbar can be turned off; its icons are kept.
+- Dynamic Island: width, extra height, corners and side padding of the opened island, with a live preview and ready-made sizes.
+- Material 3 Expressive touches: segmented settings lists, connected choice buttons and buttons that change shape, a check mark in switches, a wave for the played part of music, cookie, clover and sunny icon shapes.
+
+**Fixed**
+- A page that was emptied disappeared by itself and moved everything after it.
+- The swipe to and from the left page measured the finger against the page that was moving under it.
+- An APK built on your own computer would not install over GitHub's (another signing key and a lower version number).
+
+**Also in 0.3.0**
+- Theme "Expressive": backgrounds, text and accent from the wallpaper, cookie icons. A flower icon shape.
+- A main page for the Home button (star in Edit pages). Pinch with two fingers, or long-press the page dots, to edit pages.
+- Selection toolbar: "All", and buttons that change shape when pressed.
+- Wavy ring on the battery widget.
+
 ## 0.2.0
 
 Phase one: the home screen and the island are complete enough for daily use.

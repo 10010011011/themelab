@@ -40,6 +40,12 @@ object HomeCodec {
         appendLine("iconShape=${c.iconShape}")
         appendLine("iconLook=${c.iconLook}")
         appendLine("iconPack=${c.iconPack}")
+        appendLine("autoPages=${flag(c.autoRemovePages)}")
+        appendLine("taskbar=${flag(c.taskbar)}")
+        appendLine("leftPage=${c.leftPage.name}")
+        // Only needed for empty pages at the end; the items say the rest.
+        if (state.pages > HomeLayout.pageCount(state.items)) appendLine("pages=${state.pages}")
+        if (state.mainPage > 0) appendLine("mainPage=${state.mainPage}")
         state.items.forEach { appendLine(itemLine("item", it)) }
         state.dock?.let { dock ->
             appendLine("dockSet=1")
@@ -84,6 +90,9 @@ object HomeCodec {
             "iconShape" -> c.copy(iconShape = value)
             "iconLook" -> c.copy(iconLook = value)
             "iconPack" -> c.copy(iconPack = value)
+            "autoPages" -> c.copy(autoRemovePages = value == "1")
+            "taskbar" -> c.copy(taskbar = value != "0")
+            "leftPage" -> LeftPage.entries.firstOrNull { it.name == value }?.let { c.copy(leftPage = it) } ?: c
             else -> c
         }
     }
@@ -97,6 +106,8 @@ object HomeCodec {
         val hidden = LinkedHashSet<String>()
         val names = LinkedHashMap<String, String>()
         var dockSet = false
+        var pages = 1
+        var mainPage = 0
         for (line in lines.drop(1)) {
             if (line.isBlank()) continue
             when {
@@ -112,10 +123,15 @@ object HomeCodec {
                     if (eq <= 0) continue
                     val key = line.substring(0, eq)
                     val value = line.substring(eq + 1).trim()
-                    if (key == "dockSet") dockSet = value == "1" else config = option(config, key, value)
+                    when (key) {
+                        "dockSet" -> dockSet = value == "1"
+                        "pages" -> pages = value.toIntOrNull()?.coerceIn(1, 100) ?: 1
+                        "mainPage" -> mainPage = value.toIntOrNull()?.coerceIn(0, 99) ?: 0
+                        else -> config = option(config, key, value)
+                    }
                 }
             }
         }
-        return HomeState(config, items, if (dockSet) dock else null, hidden, names)
+        return HomeState(config, items, if (dockSet) dock else null, hidden, names, pages, mainPage)
     }
 }

@@ -59,7 +59,7 @@ Status: Accepted, with 0.2.0. ThemeLab reads notifications and knows which app i
 - `widgets/`: `WidgetController` (the widget host), `WidgetFlow` (permission and setup of a new widget).
 - `theme/`: `ThemeSpec` (a theme, reading `theme.json`), `ThemeRepository` (packs in the assets), `IconFactory` (shapes, one-colour icons, icon packs).
 - `system/`: `Permissions`, `SystemActions` (shade, lock, uninstall, flashlight), `ShizukuBridge` and `ShizukuStatus` (the only commands that are sent).
-- `ui/`: `HomeRoot` (puts the home screen together), `Workspace` (pages, dock), `DragController`, `Items`, `Overlays` (menus, dialogs), `HomeMenus` (what a long press offers), `FolderView`, `WidgetPicker`, `AppDrawer`, `NativeWidgets`, `Theme` (tokens), `SettingsKit` (parts of settings screens), `HomeSettings`, `PermissionScreen`, `IslandSettingsScreen`.
+- `ui/`: `HomeRoot` (puts the home screen together), `Workspace` (pages, dock), `DragController`, `Items`, `Overlays` (menus, dialogs), `HomeMenus` (what a long press offers), `FolderView`, `WidgetPicker`, `AppDrawer`, `NativeWidgets`, `Theme` (tokens), `SettingsKit` (parts of settings screens), `HomeSettings`, `PermissionScreen`, `IslandSettingsScreen`, `Expressive` (Material 3 Expressive motion, toolbar, shape morphing).
 - `island/`: pure logic (`IslandGeometry`, `IslandPresenter`, `IslandStack`, `IslandModel`, `NotifClassifier`, codec) and Android parts (`IslandWindowController`, `IslandOverlay`, `IslandHub`, the sources, `IslandAccessibilityService`, `IslandNotificationListener`).
 - `ci/`: `smoke.sh` (emulator, release APK), `drive.py` (home editing), `drive_island.py` (island), `verify_signer.py`.
 

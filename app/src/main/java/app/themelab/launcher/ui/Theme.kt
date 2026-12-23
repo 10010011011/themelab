@@ -27,21 +27,22 @@ import app.themelab.launcher.theme.ThemeSpec
  * changes the whole launcher without touching a screen.
  */
 @Immutable
-class LabTokens(spec: ThemeSpec, val accent: Color, val onAccent: Color, val font: FontFamily) {
-    val sheet = Color(spec.colors.sheet)
-    val card = Color(spec.colors.card)
-    val cardHigh = Color(spec.colors.cardHigh)
-    val text = Color(spec.colors.text)
-    val textDim = Color(spec.colors.textDim)
+class LabTokens(spec: ThemeSpec, val accent: Color, val onAccent: Color, val font: FontFamily, wallpaper: Surfaces? = null) {
+    val sheet = wallpaper?.sheet ?: Color(spec.colors.sheet)
+    val card = wallpaper?.card ?: Color(spec.colors.card)
+    val cardHigh = wallpaper?.cardHigh ?: Color(spec.colors.cardHigh)
+    val text = wallpaper?.text ?: Color(spec.colors.text)
+    val textDim = wallpaper?.textDim ?: Color(spec.colors.textDim)
     val homeText = Color(spec.colors.homeText)
-    val dock = Color(spec.colors.dock)
-    val folder = Color(spec.colors.folder)
+    val dock = wallpaper?.dock ?: Color(spec.colors.dock)
+    val folder = wallpaper?.folder ?: Color(spec.colors.folder)
     val scrim = Color(spec.colors.scrim)
     val good = Color(spec.colors.good)
     val warn = Color(spec.colors.warn)
     val danger = Color(spec.colors.danger)
 
     val cardShape = RoundedCornerShape(spec.shapes.card.dp)
+    val chipRadius = spec.shapes.chip.dp
     val chipShape = RoundedCornerShape(spec.shapes.chip.dp)
     val menuShape = RoundedCornerShape(spec.shapes.menu.dp)
     val folderShape = RoundedCornerShape(spec.shapes.folder.dp)
@@ -57,6 +58,25 @@ class LabTokens(spec: ThemeSpec, val accent: Color, val onAccent: Color, val fon
                 accent = if (fromWallpaper) Color(context.getColor(android.R.color.system_accent1_200)) else Color(spec.colors.accent),
                 onAccent = if (fromWallpaper) Color(context.getColor(android.R.color.system_accent1_800)) else Color(spec.colors.onAccent),
                 font = font,
+                wallpaper = if (spec.colors.surfacesFromWallpaper) Surfaces.of(context) else null,
+            )
+        }
+    }
+}
+
+/** Backgrounds in the tones Android takes from the wallpaper (Material You's dark neutral colours). */
+class Surfaces(val sheet: Color, val card: Color, val cardHigh: Color, val text: Color, val textDim: Color, val dock: Color, val folder: Color) {
+    companion object {
+        fun of(context: Context): Surfaces {
+            fun c(id: Int) = Color(context.getColor(id))
+            return Surfaces(
+                sheet = c(android.R.color.system_neutral1_900).copy(alpha = 0.98f),
+                card = c(android.R.color.system_neutral1_800),
+                cardHigh = c(android.R.color.system_neutral2_700),
+                text = c(android.R.color.system_neutral1_50),
+                textDim = c(android.R.color.system_neutral2_300),
+                dock = c(android.R.color.system_neutral1_900).copy(alpha = 0.45f),
+                folder = c(android.R.color.system_accent2_100).copy(alpha = 0.3f),
             )
         }
     }

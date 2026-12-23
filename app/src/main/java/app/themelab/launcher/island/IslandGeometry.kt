@@ -40,6 +40,7 @@ object IslandMetrics {
     const val MAX_CHARS = 8
 
     const val CARD_MARGIN_DP = 11f
+    const val CARD_EDGE_DP = 4f
     const val CARD_MAX_DP = 371f
     const val CARD_RADIUS_DP = 38f
 
@@ -152,8 +153,13 @@ object IslandGeometry {
         return inset + content
     }
 
-    fun expandedWidthDp(screenWidthDp: Float, scalePercent: Int): Float =
-        min(screenWidthDp - 2 * IslandMetrics.CARD_MARGIN_DP, IslandMetrics.CARD_MAX_DP * scalePercent / 100f)
+    fun expandedWidthDp(screenWidthDp: Float, scalePercent: Int, chosenW: Int = 0): Float =
+        if (chosenW > 0) {
+            // A chosen width may come closer to the sides than the automatic one, but never leaves the screen.
+            min(chosenW.toFloat(), screenWidthDp - 2 * IslandMetrics.CARD_EDGE_DP)
+        } else {
+            min(screenWidthDp - 2 * IslandMetrics.CARD_MARGIN_DP, IslandMetrics.CARD_MAX_DP * scalePercent / 100f)
+        }
 
     private fun hasText(s: String) = s.isNotBlank()
 

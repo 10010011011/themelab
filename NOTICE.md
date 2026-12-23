@@ -22,3 +22,7 @@ ThemeLab's other island code is written fresh. Ideas, not code, came from ajitpa
 ## Icons
 
 The icons of the menus and settings (`ui/UiIcons.kt`), and the phone and bell pictures of the island (`island/GlyphIcon.kt`), are Material Icons by Google, licensed under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). They are copied as path data; no icon library is bundled.
+
+## Google overlay interface
+
+`app/src/main/aidl/com/google/android/libraries/launcherclient/` comes from Lawnchair (https://github.com/LawnchairLauncher/lawnchair), Apache License 2.0.

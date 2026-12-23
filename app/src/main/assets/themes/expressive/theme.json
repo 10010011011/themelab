@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "expressive",
+  "name": "Expressive",
+  "author": "ThemeLab",
+  "about": "Material 3 Expressive: colours from your wallpaper, big round corners, cookie icons.",
+
+  "colors": {
+    "accent": "wallpaper",
+    "surfaces": "wallpaper",
+    "homeText": "#FFFFFF",
+    "scrim": "#99000000"
+  },
+
+  "shapes": { "card": 30, "chip": 22, "menu": 32, "folder": 26, "dock": 40, "widget": 32 },
+
+  "icons": { "shape": "cookie", "look": "original" },
+
+  "type": { "clockWeight": 600 },
+
+  "island": { "fill": "#000000", "radius": 44 }
+}

@@ -39,6 +39,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Path
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -98,6 +101,11 @@ class IslandCallbacks(
 )
 
 private val Muted = Color(0xFF8E8E93)
+
+/** How the opened card is filled: room at its sides and the height the person added. */
+private data class CardRoom(val side: Dp = IslandCard.SIDE.dp, val extra: Dp = 0.dp)
+
+private val LocalCardRoom = compositionLocalOf { CardRoom() }
 private val BodyColor = Color(0xFFD1D1D6)
 private val Soft = Color(0x26FFFFFF)
 
@@ -145,7 +153,7 @@ fun IslandOverlay(
     val height by animateDpAsState(p.heightDp.dp, morph, label = "islandH")
     val radiusDp = when (p.kind) {
         PresentationKind.DOT -> p.heightDp / 2f
-        PresentationKind.EXPANDED, PresentationKind.ALERT -> min(look.radius.toFloat(), p.heightDp / 2f)
+        PresentationKind.EXPANDED, PresentationKind.ALERT -> min((settings.cardRadius.takeIf { it > 0 } ?: look.radius).toFloat(), p.heightDp / 2f)
         else -> layout.pillHeightDp / 2f
     }
     val radius by animateDpAsState(radiusDp.dp, morph, label = "islandR")
@@ -234,7 +242,9 @@ fun IslandOverlay(
                     .requiredSize(p.widthDp.dp, p.heightDp.dp)
                     .graphicsLayer { alpha = appear.value },
             ) {
-                IslandContent(p, layout, scale, tick, settings.idleInfo && !calibrating, cb)
+                CompositionLocalProvider(LocalCardRoom provides CardRoom(settings.cardSide.dp, settings.cardExtraH.dp)) {
+                    IslandContent(p, layout, scale, tick, settings.idleInfo && !calibrating, cb)
+                }
             }
         }
     }
@@ -560,7 +570,7 @@ private fun AlertContent(p: Presentation, layout: IslandLayout, scale: Float, ti
         Column(Modifier.fillMaxSize()) {
             TopRow(
                 p.widthDp, if (inside) layout.centerShiftDp else 0f, if (inside) layout.gapDp else 0f,
-                layout.pillHeightDp, 16.dp,
+                layout.pillHeightDp, LocalCardRoom.current.side - 4.dp,
                 left = { ActivityIcon(a, icon, preferApp = true) },
                 right = {
                     BasicText(
@@ -571,8 +581,9 @@ private fun AlertContent(p: Presentation, layout: IslandLayout, scale: Float, ti
                     )
                 },
             )
+            Spacer(Modifier.height(LocalCardRoom.current.extra / 2))
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(IslandGeometry.richTextRowDp(a).dp),
+                Modifier.fillMaxWidth().padding(horizontal = LocalCardRoom.current.side).height(IslandGeometry.richTextRowDp(a).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Avatar(a, IslandMetrics.RICH_ICON_DP.dp)
@@ -615,11 +626,12 @@ private fun ExpandedContent(p: Presentation, layout: IslandLayout, scale: Float,
     Column(Modifier.fillMaxSize()) {
         TopRow(
             p.widthDp, if (inside) layout.centerShiftDp else 0f, if (inside) layout.gapDp else 0f,
-            layout.pillHeightDp, 16.dp,
+            layout.pillHeightDp, LocalCardRoom.current.side - 4.dp,
             left = { ActivityIcon(a, (IslandMetrics.ICON_DP * scale).dp) },
             right = { if (a.kind != IslandKind.TIMER && a.kind != IslandKind.ALARM) TrailingValue(a, scale, tick) },
         )
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+        // Added height is split above and below what the card shows.
+        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.CenterStart) {
             when (a.kind) {
                 IslandKind.MEDIA -> MediaBody(a, tick, cb)
                 IslandKind.TIMER, IslandKind.ALARM -> TimerBody(a, tick, cb)
@@ -650,7 +662,7 @@ private fun DotsRow(count: Int, focus: Int) {
 @Composable
 private fun MediaBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
     val m = a.media
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LocalCardRoom.current.side)) {
         Spacer(Modifier.height(IslandMetrics.BODY_TOP_DP.dp))
         Row(
             Modifier.fillMaxWidth().height(max(IslandMetrics.MEDIA_ART_DP, IslandMetrics.TITLE_H_DP + IslandMetrics.SUB_H_DP).dp),
@@ -689,6 +701,15 @@ private fun SeekRow(a: IslandActivity, m: MediaSpec, tick: Tick, cb: IslandCallb
     val position = (fraction * m.durationMs).toLong()
     val color = accentOf(a)
     val numbers = TextStyle(color = Muted, fontSize = 11.sp, fontFeatureSettings = "tnum")
+    val phase = if (m.playing && drag == null) {
+        val t by rememberInfiniteTransition(label = "seekWave").animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "seekPhase",
+        )
+        t
+    } else {
+        null
+    }
     Row(
         Modifier.fillMaxWidth().height(IslandMetrics.PROGRESS_H_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -726,9 +747,23 @@ private fun SeekRow(a: IslandActivity, m: MediaSpec, tick: Tick, cb: IslandCallb
             drawRoundRect(
                 Color(0x40FFFFFF), topLeft = Offset(0f, y), size = Size(size.width, h), cornerRadius = CornerRadius(h / 2f),
             )
-            drawRoundRect(
-                color, topLeft = Offset(0f, y), size = Size(max(h, size.width * fraction), h), cornerRadius = CornerRadius(h / 2f),
-            )
+            val end = max(h, size.width * fraction)
+            if (phase == null) {
+                drawRoundRect(color, topLeft = Offset(0f, y), size = Size(end, h), cornerRadius = CornerRadius(h / 2f))
+            } else {
+                val wave = Path()
+                val length = 22.dp.toPx()
+                val high = 2.6f.dp.toPx()
+                val mid = size.height / 2f
+                var x = h / 2f
+                wave.moveTo(x, mid + high * sin((x / length - phase) * 2f * PI.toFloat()))
+                while (x < end - h / 2f) {
+                    x = min(x + 3f, end - h / 2f)
+                    wave.lineTo(x, mid + high * sin((x / length - phase) * 2f * PI.toFloat()))
+                }
+                drawPath(wave, color, style = Stroke(h, cap = StrokeCap.Round))
+                drawCircle(color, radius = h * 1.25f, center = Offset(end, mid))
+            }
             if (drag != null) {
                 drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(size.width * fraction, size.height / 2f))
             }
@@ -747,7 +782,7 @@ private fun TimerBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
     val clock = a.clock
     val color = accentOf(a)
     val big = if (clock != null) IslandFormat.clock(clock.valueMs(tick.wallMs)) else a.compactText.ifEmpty { a.title }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LocalCardRoom.current.side)) {
         Spacer(Modifier.height(IslandMetrics.BODY_TOP_DP.dp))
         Row(
             Modifier.fillMaxWidth().height(IslandMetrics.TIME_ROW_H_DP.dp),
@@ -776,7 +811,7 @@ private fun TimerBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
 private fun CallBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
     val clock = a.clock
     val status = if (clock != null) a.subtitle + " \u00b7 " + IslandFormat.clock(clock.valueMs(tick.wallMs)) else a.subtitle
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LocalCardRoom.current.side)) {
         Spacer(Modifier.height(IslandMetrics.BODY_TOP_DP.dp))
         Line(a.title, 17f, FontWeight.SemiBold, Color.White, IslandMetrics.TITLE_H_DP)
         Line(status, 13f, FontWeight.Normal, Muted, IslandMetrics.SUB_H_DP)
@@ -798,7 +833,7 @@ private fun RichBody(a: IslandActivity, cb: IslandCallbacks) {
     val rowH = IslandGeometry.richTextRowDp(a)
     val color = accentOf(a)
     val progress = a.progress
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LocalCardRoom.current.side)) {
         Spacer(Modifier.height(IslandMetrics.BODY_TOP_DP.dp))
         Row(Modifier.fillMaxWidth().height(rowH.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(a, IslandMetrics.RICH_ICON_DP.dp)

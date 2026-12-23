@@ -48,4 +48,4 @@ None beyond the default. No secrets are used. If a run cannot publish, check Set
 
 ## Version codes
 
-CI gives each build the number of its run plus 100, a build on your own computer gets 100. So every CI build installs over the one before.
+The version code is the number of minutes since 1 January 2026, so a newer build always installs over an older one, whether GitHub or your own computer made it. Both sign with the key in `ci/themelab.p12.b64` unless there is a `keystore.properties`.

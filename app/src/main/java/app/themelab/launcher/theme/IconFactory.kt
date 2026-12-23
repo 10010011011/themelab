@@ -127,6 +127,26 @@ object IconFactory {
             IconShape.SQUARE -> rounded(0.12f, 0.12f, 0.12f, 0.12f)
             IconShape.TEARDROP -> rounded(0.5f, 0.5f, 0.12f, 0.5f)
             IconShape.SQUIRCLE -> squircle(s)
+            IconShape.COOKIE -> scalloped(s, lobes = 9, depth = 0.055, turn = -Math.PI / 2)
+            IconShape.CLOVER -> scalloped(s, lobes = 4, depth = 0.11, turn = Math.PI / 4)
+            IconShape.FLOWER -> scalloped(s, lobes = 6, depth = 0.1, turn = -Math.PI / 2)
+            IconShape.SUNNY -> scalloped(s, lobes = 8, depth = 0.075, turn = 0.0)
+        }
+    }
+
+    /** A circle with [lobes] soft bumps; [depth] is how far the hollows go in, as a part of the radius. */
+    private fun scalloped(s: Float, lobes: Int, depth: Double, turn: Double): Path {
+        val half = s / 2f
+        val steps = 180
+        return Path().apply {
+            for (i in 0 until steps) {
+                val a = 2.0 * Math.PI * i / steps
+                val r = half * (1.0 - depth + depth * cos(lobes * (a - turn)))
+                val x = (half + r * cos(a)).toFloat()
+                val y = (half + r * sin(a)).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
         }
     }
 

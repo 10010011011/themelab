@@ -1,5 +1,10 @@
 package app.themelab.launcher.ui
 
+import kotlin.math.sin
+import kotlin.math.cos
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -284,7 +289,7 @@ private fun BatteryWidget(modifier: Modifier) {
                 val w = size.minDimension * 0.1f
                 val box = Size(size.width - w, size.height - w)
                 drawArc(t.text.copy(alpha = 0.14f), 0f, 360f, false, Offset(w / 2f, w / 2f), box, style = Stroke(w))
-                drawArc(color, -90f, 3.6f * charge.percent, false, Offset(w / 2f, w / 2f), box, style = Stroke(w, cap = StrokeCap.Round))
+                wavyArc(color, 3.6f * charge.percent, radius = box.minDimension / 2f, height = w * 0.22f, width = w * 0.8f)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 LabText("${charge.percent}%", size = 22, weight = FontWeight.Medium)
@@ -292,6 +297,23 @@ private fun BatteryWidget(modifier: Modifier) {
             }
         }
     }
+}
+
+/** Material 3 Expressive's wavy progress ring: the filled part ripples while the track stays round. */
+private fun DrawScope.wavyArc(color: Color, sweep: Float, radius: Float, height: Float, width: Float) {
+    if (sweep <= 0f) return
+    val path = Path()
+    val steps = (sweep / 2f).toInt().coerceAtLeast(1)
+    for (i in 0..steps) {
+        val degrees = sweep * i / steps
+        val angle = Math.toRadians(degrees - 90.0)
+        // Ten ripples around a full ring.
+        val r = radius + height * sin(Math.toRadians(degrees * 10.0)).toFloat()
+        val x = center.x + r * cos(angle).toFloat()
+        val y = center.y + r * sin(angle).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 @Composable

@@ -47,7 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class IslandPage(val title: String) {
-    MAIN("Dynamic Island"), SHOWS("What it shows"), APPS("App rules"), PLACE("Position and size"), HELP("Something missing?"),
+    MAIN("Dynamic Island"), SHOWS("What it shows"), APPS("App rules"), PLACE("Position and size"), CARD("Opened island size"), HELP("Something missing?"),
 }
 
 @Composable
@@ -66,6 +66,7 @@ fun IslandSettingsScreen(onClose: () -> Unit, onPermissions: () -> Unit) {
             IslandPage.SHOWS -> Shows(s, given, ::change, onPermissions)
             IslandPage.APPS -> Rules(s)
             IslandPage.PLACE -> Place(s, Perm.ACCESSIBILITY in given, ::change)
+            IslandPage.CARD -> CardSize(s, ::change)
             IslandPage.HELP -> Help()
         }
     }
@@ -98,6 +99,7 @@ private fun Main(
         NavRow("What it shows", "Music, calls, timers, calendar, privacy dots", UiIcons.Island) { onPage(IslandPage.SHOWS) }
         NavRow("App rules", "Priority, silent or never, for each app", UiIcons.Apps) { onPage(IslandPage.APPS) }
         NavRow("Position and size", "Line it up with your camera", UiIcons.Resize) { onPage(IslandPage.PLACE) }
+        NavRow("Opened island size", "Width, height and corners of the open card", UiIcons.Tune) { onPage(IslandPage.CARD) }
         NavRow("Something missing?", "What was shown or skipped, and why", UiIcons.Info) { onPage(IslandPage.HELP) }
     }
     Group {

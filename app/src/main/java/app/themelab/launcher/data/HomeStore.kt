@@ -56,10 +56,12 @@ class HomeStore(context: Context) {
         private set
 
     private fun load(): HomeState = file.read()?.let { HomeCodec.decode(it) }
+        ?.let { it.copy(pages = it.pageCount) }
         ?: HomeState(items = listOf(HomeItem("w:clock", ItemKind.WIDGET, "clock", 0, 0, 0, 4, 2)))
 
     fun update(transform: (HomeState) -> HomeState) {
-        val next = transform(state)
+        // The number of pages is kept with the layout, so that empty ones are not forgotten.
+        val next = transform(state).let { it.copy(pages = it.pageCount) }
         if (next == state) return
         state = next
         file.write(HomeCodec.encode(next))
@@ -76,7 +78,7 @@ class HomeStore(context: Context) {
     fun undo() {
         val old = before ?: return
         before = null
-        update { it.copy(items = old.items, dock = old.dock, hidden = old.hidden, names = old.names) }
+        update { it.copy(items = old.items, dock = old.dock, hidden = old.hidden, names = old.names, pages = old.pages) }
     }
 
     fun export(): String = HomeCodec.encode(state)

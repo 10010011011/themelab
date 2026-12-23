@@ -35,6 +35,15 @@
         android:name="android.hardware.bluetooth"
         android:required="false" />
 
+    <!-- To talk to the Google app about its Discover panel, the launcher has to be able to see it. -->
+    <queries>
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <intent>
+            <action android:name="com.android.launcher3.WINDOW_OVERLAY" />
+            <data android:scheme="app" />
+        </intent>
+    </queries>
+
     <application
         android:name=".ThemeLabApp"
         android:allowBackup="false"

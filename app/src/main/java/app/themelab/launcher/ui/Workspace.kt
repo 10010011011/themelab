@@ -44,6 +44,10 @@ import app.themelab.launcher.logic.Area
 import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.HomeLayout
 import app.themelab.launcher.logic.ItemKind
+import app.themelab.launcher.logic.HomeState
+import app.themelab.launcher.logic.Pages
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /** The outline of where the dragged item would land. */
 data class Ghost(val page: Int, val col: Int, val row: Int, val spanX: Int, val spanY: Int, val fits: Boolean)
@@ -70,6 +74,8 @@ fun Workspace(
     onEmptyPress: (Offset) -> Unit,
     onEmptyDoubleTap: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Set<String> = emptySet(),
+    carrying: Boolean = false,
 ) {
     val emptyPress by rememberUpdatedState(onEmptyPress)
     val emptyDouble by rememberUpdatedState(onEmptyDoubleTap)
@@ -97,7 +103,7 @@ fun Workspace(
                 )
                 if (ghost != null && ghost.page == page) GhostFrame(ghost, cellW, cellH)
                 items.filter { it.page == page }.forEach { item ->
-                    key(item.id) { PlacedItem(item, env, cellW, cellH, item.id == folderTarget, calls) }
+                    key(item.id) { PlacedItem(item, env, cellW, cellH, item.id == folderTarget, calls, item.id in selected, carrying) }
                 }
             }
         }
@@ -118,7 +124,7 @@ private fun GhostFrame(g: Ghost, cellW: Dp, cellH: Dp) {
 }
 
 @Composable
-private fun PlacedItem(item: HomeItem, env: ItemEnv, cellW: Dp, cellH: Dp, joining: Boolean, calls: ItemCallbacks) {
+private fun PlacedItem(item: HomeItem, env: ItemEnv, cellW: Dp, cellH: Dp, joining: Boolean, calls: ItemCallbacks, picked: Boolean, carrying: Boolean) {
     val t = LocalLab.current
     val spot = rememberSpot()
     val now by rememberUpdatedState(item)
@@ -128,6 +134,8 @@ private fun PlacedItem(item: HomeItem, env: ItemEnv, cellW: Dp, cellH: Dp, joini
     val x by animateDpAsState(cellW * item.col, glide, label = "itemX")
     val y by animateDpAsState(cellH * item.row, glide, label = "itemY")
     val grow by animateFloatAsState(if (joining) 1.12f else 1f, label = "join")
+    // Picked icons give a little, with a bounce.
+    val give by animateFloatAsState(if (picked) 0.9f else 1f, spring(dampingRatio = 0.45f, stiffness = 600f), label = "picked")
     val icon = item.kind == ItemKind.APP || item.kind == ItemKind.SHORTCUT || item.kind == ItemKind.FOLDER && !(item.spanX > 1 && item.spanY > 1)
     val width = cellW * item.spanX
     val height = cellH * item.spanY
@@ -138,8 +146,9 @@ private fun PlacedItem(item: HomeItem, env: ItemEnv, cellW: Dp, cellH: Dp, joini
             .spot(spot)
             .testTag("item:${item.id}")
             .graphicsLayer {
-                scaleX = grow
-                scaleY = grow
+                scaleX = grow * give
+                scaleY = grow * give
+                alpha = if (picked && carrying) 0.25f else 1f
             }
             .then(
                 if (icon) {
@@ -151,10 +160,29 @@ private fun PlacedItem(item: HomeItem, env: ItemEnv, cellW: Dp, cellH: Dp, joini
         contentAlignment = Alignment.Center,
     ) {
         if (joining) Box(Modifier.size(env.iconSize * 1.3f).clip(t.folderShape).background(t.folder).border(1.5.dp, t.accent, t.folderShape))
+        if (picked) PickedPlate()
         ItemContent(
             item, env, width, height,
             onApp = calls.onApp, onOpen = { calls.onTap(now, spot.rect) }, onSetUp = { calls.onSetUp(now) },
         )
+        if (picked) PickedCheck(item.id)
+    }
+}
+
+@Composable
+private fun BoxScope.PickedPlate() {
+    val t = LocalLab.current
+    Box(
+        Modifier.matchParentSize().padding(2.dp).clip(RoundedCornerShape(26.dp)).background(t.accent.copy(alpha = 0.22f))
+            .border(2.dp, t.accent, RoundedCornerShape(26.dp)),
+    )
+}
+
+@Composable
+private fun BoxScope.PickedCheck(id: String) {
+    val t = LocalLab.current
+    Box(Modifier.align(Alignment.TopEnd).size(22.dp).testTag("picked:$id").clip(CircleShape).background(t.accent), contentAlignment = Alignment.Center) {
+        Icon(UiIcons.Check, "Selected", Modifier.size(15.dp), tint = t.onAccent)
     }
 }
 
@@ -181,6 +209,8 @@ fun DockBar(
     folderTarget: String?,
     calls: ItemCallbacks,
     modifier: Modifier = Modifier,
+    selected: Set<String> = emptySet(),
+    carrying: Boolean = false,
 ) {
     val t = LocalLab.current
     val height = env.iconSize + 26.dp
@@ -207,10 +237,15 @@ fun DockBar(
                         .graphicsLayer {
                             scaleX = grow
                             scaleY = grow
+                            alpha = if (carrying && item.id in selected) 0.25f else 1f
                         }
                         .iconPress(nameOf(item, env), stateOf(item, env), { calls.onTap(now, spot.rect) }, { calls.onPress(now, spot.rect) }),
                     contentAlignment = Alignment.Center,
-                ) { ItemContent(item, env, slotW, height, showLabel = false) }
+                ) {
+                    if (item.id in selected) PickedPlate()
+                    ItemContent(item, env, slotW, height, showLabel = false)
+                    if (item.id in selected) PickedCheck(item.id)
+                }
             }
         }
     }
@@ -218,25 +253,28 @@ fun DockBar(
 
 /** Which page is showing. During a drag the last mark is a plus: a new page. */
 @Composable
-fun PageDots(count: Int, current: Int, adding: Boolean) {
+fun PageDots(count: Int, current: Int, adding: Boolean, onLongPress: () -> Unit = {}) {
     val t = LocalLab.current
     Row(
-        Modifier.fillMaxWidth().height(20.dp),
+        Modifier.fillMaxWidth().height(20.dp).pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (count <= 1) return@Row
         repeat(count) { i ->
             val on = i == current
-            val width by animateDpAsState(if (on) 18.dp else 6.dp, label = "dot")
+            val width by animateDpAsState(if (on) 22.dp else 7.dp, spring(dampingRatio = 0.5f, stiffness = 500f), label = "dot")
             if (adding && i == count - 1) {
                 Icon(UiIcons.Add, null, Modifier.padding(horizontal = 2.dp).size(14.dp), tint = t.homeText.copy(alpha = if (on) 1f else 0.6f))
             } else {
-                Box(Modifier.padding(horizontal = 3.dp).size(width, 6.dp).clip(CircleShape).background(t.homeText.copy(alpha = if (on) 0.95f else 0.4f)))
+                Box(Modifier.padding(horizontal = 3.dp).size(width.coerceAtLeast(0.dp), 7.dp).clip(CircleShape).background(t.homeText.copy(alpha = if (on) 0.95f else 0.4f)))
             }
         }
     }
 }
 
-/** How many pages the pager has: one more than are filled while something is dragged that could start a new one. */
-fun pagesFor(items: List<HomeItem>, dragging: Boolean): Int = HomeLayout.pageCount(items) + if (dragging) 1 else 0
+/** How many pages the pager has: while something is dragged, one more when the last page is not empty already. */
+fun pagesFor(state: HomeState, dragging: Boolean): Int {
+    val count = state.pageCount
+    return count + if (dragging && !Pages.isEmpty(state, count - 1)) 1 else 0
+}

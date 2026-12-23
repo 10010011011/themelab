@@ -5,6 +5,14 @@ enum class ItemKind { APP, WIDGET, FOLDER, APPWIDGET, SHORTCUT }
 
 enum class DrawerStyle { SWIPE_UP, SIDE_TRAY, NONE }
 
+/** What a swipe to the right on the first page shows. */
+enum class LeftPage(val label: String) {
+    /** Google's Discover feed where the phone allows it, ThemeLab's own page where it does not. */
+    DISCOVER("Google feed"),
+    GLANCE("Glance page"),
+    NONE("Nothing"),
+}
+
 /** What a gesture on the empty home screen does. */
 enum class GestureAction(val label: String) {
     NONE("Nothing"),
@@ -60,6 +68,11 @@ data class HomeConfig(
     val iconLook: String = "",
     /** Package name of an icon pack, or empty. */
     val iconPack: String = "",
+    /** Off: a page with nothing on it stays until the person removes it. */
+    val autoRemovePages: Boolean = false,
+    /** The row of favourites at the bottom. Its icons are kept while it is off. */
+    val taskbar: Boolean = true,
+    val leftPage: LeftPage = LeftPage.DISCOVER,
 ) {
     val grid: GridSpec get() = GridSpec(cols, rows)
 
@@ -76,7 +89,13 @@ data class HomeState(
     val hidden: Set<String> = emptySet(),
     /** Names the user gave to apps, by app key. */
     val names: Map<String, String> = emptyMap(),
+    /** How many pages there are, so that empty ones are remembered. Never less than the items need. */
+    val pages: Int = 1,
+    /** The page the Home button goes to. */
+    val mainPage: Int = 0,
 ) {
+    val pageCount: Int get() = maxOf(pages, HomeLayout.pageCount(items), 1)
+
     fun find(id: String): HomeItem? = items.firstOrNull { it.id == id } ?: dock.orEmpty().firstOrNull { it.id == id }
 
     /** Every app key that already has a place on the home screen, in the dock or in a folder. */

@@ -123,18 +123,18 @@ object IslandPresenter {
             PresentationKind.ALERT -> {
                 val a = alert!!
                 val rich = a.kind == IslandKind.MESSAGE || a.kind == IslandKind.NOTIFICATION
-                val card = IslandGeometry.expandedWidthDp(screenWidthDp, s.scale)
+                val card = IslandGeometry.expandedWidthDp(screenWidthDp, s.scale, s.cardW)
                 if (rich) {
-                    base(card, pillH + IslandGeometry.alertBodyDp(a), 0f)
+                    base(card, pillH + IslandGeometry.alertBodyDp(a) + s.cardExtraH, 0f)
                 } else {
                     val side = max(chipW(ChipSpec(icon = true)), chipW(IslandChips.trailing(a, nowMs)))
                     val w = max(layout.gapDp + 2 * side, min(card, SYSTEM_ALERT_WIDTH_DP * s.scale / 100f))
-                    base(w, pillH + SYSTEM_ALERT_BODY_DP, shifted(w))
+                    base(w, pillH + SYSTEM_ALERT_BODY_DP + s.cardExtraH / 2f, shifted(w))
                 }
             }
             PresentationKind.EXPANDED -> {
-                val w = IslandGeometry.expandedWidthDp(screenWidthDp, s.scale)
-                val body = IslandGeometry.expandedBodyDp(focused!!) + if (ordered.size > 1) DOTS_ROW_DP else 0f
+                val w = IslandGeometry.expandedWidthDp(screenWidthDp, s.scale, s.cardW)
+                val body = IslandGeometry.expandedBodyDp(focused!!) + s.cardExtraH + if (ordered.size > 1) DOTS_ROW_DP else 0f
                 base(w, pillH + body, 0f)
             }
         }

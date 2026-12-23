@@ -32,6 +32,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -69,7 +78,7 @@ fun LabPage(
                 RoundButton(UiIcons.Back, "Back", onBack)
                 Spacer(Modifier.width(12.dp))
             }
-            LabText(title, Modifier.weight(1f).semantics { heading() }, size = 28, weight = FontWeight.Light, lines = 1)
+            LabText(title, Modifier.weight(1f).semantics { heading() }, size = 30, weight = FontWeight.Bold, lines = 1)
             LabButton("Done", filled = true, onClick = onDone)
         }
         val body = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp)
@@ -91,10 +100,14 @@ fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
 @Composable
 fun LabButton(label: String, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val t = LocalLab.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by animateDpAsState(if (pressed) 8.dp else t.chipRadius, spring(dampingRatio = 0.6f, stiffness = 900f), label = "buttonShape")
     LabText(
         label,
-        modifier.clip(t.chipShape).background(if (filled) t.accent else t.cardHigh).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+        modifier.clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(if (filled) t.accent else t.cardHigh)
+            .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         color = if (filled) t.onAccent else t.text, weight = FontWeight.Medium, align = TextAlign.Center, lines = 1,
     )
 }
@@ -112,12 +125,20 @@ fun Note(text: String, color: Color = LocalLab.current.textDim) {
     LabText(text, Modifier.padding(horizontal = 4.dp, vertical = 6.dp), size = 13, color = color)
 }
 
-/** A rounded card that holds rows. */
+/** Rows that belong together, each on its own surface (Material 3 Expressive's segmented list). */
 @Composable
 fun Group(content: @Composable ColumnScope.() -> Unit) {
     val t = LocalLab.current
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(t.cardShape).background(t.card).padding(vertical = 6.dp), content = content)
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(t.cardShape), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        CompositionLocalProvider(LocalInGroup provides true) { content() }
+    }
 }
+
+private val LocalInGroup = compositionLocalOf { false }
+
+@Composable
+private fun Modifier.segment(): Modifier =
+    if (LocalInGroup.current) clip(RoundedCornerShape(6.dp)).background(LocalLab.current.card) else this
 
 @Composable
 private fun Words(title: String, about: String?, modifier: Modifier) {
@@ -131,7 +152,7 @@ private fun Words(title: String, about: String?, modifier: Modifier) {
 fun SwitchRow(title: String, value: Boolean, about: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val t = LocalLab.current
     Row(
-        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f)
+        Modifier.fillMaxWidth().segment().alpha(if (enabled) 1f else 0.45f)
             .toggleable(value, enabled, Role.Switch) { onChange(it) }
             .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -139,8 +160,9 @@ fun SwitchRow(title: String, value: Boolean, about: String? = null, enabled: Boo
         Words(title, about, Modifier.weight(1f).padding(end = 14.dp))
         Switch(
             value, onCheckedChange = null, enabled = enabled,
+            thumbContent = if (value) ({ Icon(UiIcons.Check, null, Modifier.size(SwitchDefaults.IconSize)) }) else null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = t.onAccent, checkedTrackColor = t.accent, checkedBorderColor = t.accent,
+                checkedThumbColor = t.onAccent, checkedTrackColor = t.accent, checkedBorderColor = t.accent, checkedIconColor = t.accent,
                 uncheckedThumbColor = t.textDim, uncheckedTrackColor = t.cardHigh, uncheckedBorderColor = t.cardHigh,
             ),
         )
@@ -151,7 +173,7 @@ fun SwitchRow(title: String, value: Boolean, about: String? = null, enabled: Boo
 fun NavRow(title: String, about: String? = null, icon: ImageVector? = null, value: String = "", onClick: () -> Unit) {
     val t = LocalLab.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().segment().clickable(onClick = onClick).heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -168,18 +190,19 @@ fun NavRow(title: String, about: String? = null, icon: ImageVector? = null, valu
 @Composable
 fun <T> ChoiceRow(title: String?, options: List<Pair<String, T>>, selected: T, about: String? = null, onSelect: (T) -> Unit) {
     val t = LocalLab.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().segment().padding(horizontal = 18.dp, vertical = 12.dp)) {
         if (title != null) {
             Words(title, about, Modifier)
             Spacer(Modifier.height(10.dp))
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             options.forEach { (label, value) ->
                 val on = value == selected
+                val corner by animateDpAsState(if (on) 20.dp else 9.dp, spring(dampingRatio = 0.55f, stiffness = 700f), label = "choiceShape")
                 LabText(
                     label,
-                    Modifier.clip(t.chipShape).background(if (on) t.accent else t.cardHigh)
-                        .clickable(role = Role.RadioButton) { onSelect(value) }.padding(horizontal = 16.dp, vertical = 9.dp),
+                    Modifier.clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(if (on) t.accent else t.cardHigh)
+                        .clickable(role = Role.RadioButton) { onSelect(value) }.padding(horizontal = 16.dp, vertical = 10.dp),
                     color = if (on) t.onAccent else t.text, lines = 1,
                 )
             }
@@ -190,7 +213,7 @@ fun <T> ChoiceRow(title: String?, options: List<Pair<String, T>>, selected: T, a
 @Composable
 fun StepRow(title: String, value: String, onLess: () -> Unit, onMore: () -> Unit) {
     val t = LocalLab.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().segment().heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         LabText(title, Modifier.weight(1f), size = 16)
         StepButton("\u2212", "Less", onLess)
         LabText(value, Modifier.width(72.dp), align = TextAlign.Center, color = t.text, lines = 1)
@@ -211,7 +234,7 @@ private fun StepButton(sign: String, label: String, onClick: () -> Unit) {
 @Composable
 fun StatusRow(title: String, about: String, good: Boolean, state: String, action: String? = null, onAction: () -> Unit = {}) {
     val t = LocalLab.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().segment().padding(horizontal = 18.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             LabText(title, Modifier.weight(1f), size = 16)
             Box(Modifier.padding(end = 8.dp).size(8.dp).clip(CircleShape).background(if (good) t.good else t.warn))

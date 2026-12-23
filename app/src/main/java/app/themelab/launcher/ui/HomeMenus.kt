@@ -8,6 +8,7 @@ import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.HomeLayout
 import app.themelab.launcher.logic.HomeOps
 import app.themelab.launcher.logic.ItemKind
+import app.themelab.launcher.logic.Pages
 import app.themelab.launcher.logic.ShortcutRef
 
 /** Builds the long-press menus. What an entry does is here too, so a menu and its effect are read in one place. */
@@ -23,6 +24,8 @@ class HomeMenus(
     private val onAdded: (String) -> Unit,
     private val onLiftShortcut: (app.themelab.launcher.data.AppShortcut) -> Unit,
     private val closeDrawer: () -> Unit,
+    /** Starts picking several icons, with these already picked. */
+    private val onSelect: (Set<String>) -> Unit,
 ) {
     private fun entry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, danger: Boolean = false, act: () -> Unit) =
         MenuEntry(label, icon, danger) {
@@ -40,7 +43,7 @@ class HomeMenus(
         is MenuTarget.Item -> item(target.item)
     }
 
-    private fun tidy(s: app.themelab.launcher.logic.HomeState) = s.copy(items = HomeLayout.compactPages(s.items))
+    private fun tidy(s: app.themelab.launcher.logic.HomeState) = Pages.tidy(s)
 
     private fun removed(text: String) {
         ui.say(Hint(text, "Undo", onAction = { store.undo() }, onGone = { releaseWidgets() }))
@@ -61,12 +64,12 @@ class HomeMenus(
         val resize = entry("Resize", UiIcons.Resize) { ui.resizeId = item.id }
         val inGrid = store.state.items.any { it.id == item.id }
         return when (item.kind) {
-            ItemKind.APP -> env.apps[item.ref]?.let { a -> app(a, inDrawer = false) { remove(item) } }
+            ItemKind.APP -> env.apps[item.ref]?.let { a -> app(a, inDrawer = false, select = { onSelect(setOf(item.id)) }) { remove(item) } }
                 ?: MenuSpec("App", lines = listOf(removeEntry))
             ItemKind.FOLDER -> folder(item, removeEntry, resize.takeIf { inGrid })
             ItemKind.SHORTCUT -> {
                 val pkg = ShortcutRef.decode(item.ref)?.pkg.orEmpty()
-                MenuSpec(nameOf(item, env), quick = listOf(entry("App info", UiIcons.Info) { actions.appInfo(pkg) }), lines = listOf(removeEntry))
+                MenuSpec(nameOf(item, env), quick = listOf(entry("App info", UiIcons.Info) { actions.appInfo(pkg) }), lines = listOf(selectEntry(item.id), removeEntry))
             }
             ItemKind.WIDGET -> MenuSpec(NativeWidgets.label(item.ref), quick = listOf(resize), lines = listOf(removeEntry))
             ItemKind.APPWIDGET -> {
@@ -96,17 +99,20 @@ class HomeMenus(
             ),
             lines = listOf(
                 entry("Take apart", UiIcons.Apps) { store.updateWithUndo { tidy(Folders.ungroup(it, item.id)) }; removed("Folder taken apart") },
+                selectEntry(item.id),
                 removeEntry,
             ),
         )
     }
+
+    private fun selectEntry(id: String) = entry("Select multiple", UiIcons.Check) { onSelect(setOf(id)) }
 
     fun pauseToday(pkgs: List<String>, who: String) {
         pause.pauseToday(pkgs)
         ui.say(Hint("$who paused until midnight", "Undo", onAction = { pause.resume(pkgs) }))
     }
 
-    private fun app(a: AppInfo, inDrawer: Boolean, remove: (() -> Unit)?): MenuSpec {
+    private fun app(a: AppInfo, inDrawer: Boolean, select: (() -> Unit)? = null, remove: (() -> Unit)?): MenuSpec {
         val name = env.label(a)
         val quick = buildList {
             add(entry("App info", UiIcons.Info) { actions.appInfo(a) })
@@ -121,6 +127,7 @@ class HomeMenus(
         }
         val lines = buildList {
             if (inDrawer) add(entry("Add to home", UiIcons.Add) { addToHome(a) })
+            if (select != null) add(entry("Select multiple", UiIcons.Check) { select() })
             if (remove != null) add(entry("Remove from home", UiIcons.Close) { remove() })
             add(
                 entry("Rename", UiIcons.Edit) {
@@ -166,12 +173,20 @@ class HomeMenus(
 
     private fun home(): MenuSpec {
         val locked = store.state.config.locked
+        val current = page()
+        val removable = Pages.isEmpty(store.state, current) && store.state.pageCount > 1
         return MenuSpec(
             "Home screen",
-            lines = listOf(
+            lines = listOfNotNull(
                 entry("Widgets", UiIcons.Widgets) { ui.screen = Screen.Widgets(null) },
                 entry("Wallpaper", UiIcons.Wallpaper) { actions.wallpaper() },
                 entry("Home settings", UiIcons.Settings) { ui.screen = Screen.Settings },
+                entry("Select multiple apps", UiIcons.Check) { onSelect(emptySet()) }.takeIf { !locked },
+                entry("Edit pages", UiIcons.Apps) { ui.screen = Screen.Pages }.takeIf { !locked },
+                entry("Remove this empty page", UiIcons.Delete) {
+                    store.updateWithUndo { Pages.remove(it, current) ?: it }
+                    removed("Page removed")
+                }.takeIf { removable && !locked },
                 entry("Dynamic Island", UiIcons.Island) { ui.screen = Screen.Island },
                 entry(if (locked) "Unlock layout" else "Lock layout", UiIcons.Lock) {
                     store.update { it.copy(config = it.config.copy(locked = !locked)) }

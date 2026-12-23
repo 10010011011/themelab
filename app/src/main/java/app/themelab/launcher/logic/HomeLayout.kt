@@ -137,8 +137,11 @@ object HomeLayout {
         return items.map { it.copy(page = remap.getValue(it.page)) }
     }
 
-    /** After a grid size change: clamps spans and moves items that no longer fit to the first free slot. */
-    fun fitToGrid(items: List<HomeItem>, grid: GridSpec): List<HomeItem> {
+    /**
+     * After a grid size change: clamps spans and moves items that no longer fit to the first free slot.
+     * With [compact] off, pages that end up empty keep their numbers (see [Pages.tidy]).
+     */
+    fun fitToGrid(items: List<HomeItem>, grid: GridSpec, compact: Boolean = true): List<HomeItem> {
         val placed = ArrayList<HomeItem>()
         val pending = ArrayList<HomeItem>()
         for (raw in items) {
@@ -153,7 +156,7 @@ object HomeLayout {
             val slot = findFree(placed, grid, item.spanX, item.spanY)
             placed.add(item.copy(page = slot.page, col = slot.col, row = slot.row))
         }
-        return compactPages(placed)
+        return if (compact) compactPages(placed) else placed
     }
 
     /**

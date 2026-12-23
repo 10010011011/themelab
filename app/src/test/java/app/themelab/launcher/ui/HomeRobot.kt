@@ -28,6 +28,7 @@ import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.HomeLayout
 import app.themelab.launcher.logic.HomeState
 import app.themelab.launcher.logic.ItemKind
+import app.themelab.launcher.logic.LeftPage
 import app.themelab.launcher.logic.Slot
 import app.themelab.launcher.widgets.WidgetEntry
 
@@ -35,6 +36,9 @@ import app.themelab.launcher.widgets.WidgetEntry
 class NotingActions : HomeActions() {
     val notes = ArrayList<String>()
     var offers: (AppInfo) -> List<AppShortcut> = { emptyList() }
+    var fakeFeed: FeedOverlay? = null
+    // Like the real activity: there is only a panel while the left page is set to Discover.
+    override val feed: FeedOverlay? get() = fakeFeed?.takeIf { Lab.store.state.config.leftPage == LeftPage.DISCOVER }
 
     override fun launch(app: AppInfo, from: Rect?) { notes += "launch ${app.label}" }
     override fun appInfo(app: AppInfo) { notes += "info ${app.label}" }

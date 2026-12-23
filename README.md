@@ -7,8 +7,12 @@ Version 0.2.0 finishes phase one: the launcher and the island work as a daily ho
 ## What it does
 
 - **Home screen.** Drag icons, folders, shortcuts and widgets anywhere: across pages, into the dock, out of a folder, straight from the drawer. Others make room, and removing can be undone.
+- **Several at once.** Long-press the wallpaper, Select multiple apps, draw a box over the icons and carry them together.
+- **Pages.** Empty pages stay until you remove them (or turn on automatic removal). The taskbar can be turned off.
+- **Left page.** Swipe right on page one. Google's feed panel appears only if Google allows it (launchers built into the phone); otherwise ThemeLab's own glance page slides in.
 - **Long press.** App info, pause for today, widgets, and what the app itself offers (Search, New chat, Inbox). A shortcut can be dragged onto the home screen.
 - **Widgets.** Every widget on the phone, with previews, the app's own setup screen, resizing and later changes. ThemeLab's own clock, calendar, music, battery and search widgets follow the theme.
+- **Dynamic Island size.** Width, height, corners and padding of the opened island.
 - **Dynamic Island.** Music, calls, timers, navigation, messages with reply, calendar, connections with battery level, camera and microphone dots, flashlight, Do Not Disturb.
 - **The rest of a launcher.** Drawer with search, suggestions and work apps, folders in two sizes, icon shapes, icon packs, notification dots, gestures, hidden apps, backup.
 

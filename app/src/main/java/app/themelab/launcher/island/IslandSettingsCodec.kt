@@ -23,6 +23,10 @@ object IslandSettingsCodec {
         appendLine("scale=${s.scale}")
         appendLine("pillW=${s.pillW}")
         appendLine("pillH=${s.pillH}")
+        appendLine("cardW=${s.cardW}")
+        appendLine("cardExtraH=${s.cardExtraH}")
+        appendLine("cardRadius=${s.cardRadius}")
+        appendLine("cardSide=${s.cardSide}")
         appendLine("rawCutout=${flag(s.rawCutout)}")
         appendLine("timers=${flag(s.showTimers)}")
         appendLine("messages=${flag(s.showMessages)}")
@@ -64,6 +68,10 @@ object IslandSettingsCodec {
             s = when (key) {
                 "layoutRev" -> { rev = n ?: 1; s }
                 "enabled" -> s.copy(enabled = value == "1")
+                "cardW" -> n?.let { s.copy(cardW = if (it <= 0) 0 else it.coerceIn(IslandCard.MIN_W, IslandCard.MAX_W)) } ?: s
+                "cardExtraH" -> n?.let { s.copy(cardExtraH = it.coerceIn(0, IslandCard.MAX_EXTRA_H)) } ?: s
+                "cardRadius" -> n?.let { s.copy(cardRadius = if (it <= 0) 0 else it.coerceIn(IslandCard.MIN_RADIUS, IslandCard.MAX_RADIUS)) } ?: s
+                "cardSide" -> n?.let { s.copy(cardSide = it.coerceIn(IslandCard.MIN_SIDE, IslandCard.MAX_SIDE)) } ?: s
                 "idle" -> s.copy(idlePill = value == "1")
                 "demo" -> s.copy(demo = value == "1")
                 "haptics" -> s.copy(haptics = value != "0")

@@ -30,14 +30,18 @@ import app.themelab.launcher.island.IslandHub
 import app.themelab.launcher.logic.GestureAction
 import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.HomeLayout
+import app.themelab.launcher.logic.Pages
 import app.themelab.launcher.logic.ItemKind
+import app.themelab.launcher.logic.LeftPage
 import app.themelab.launcher.logic.ShortcutRef
 import app.themelab.launcher.logic.Slot
+import app.themelab.launcher.system.DiscoverFeed
 import app.themelab.launcher.system.Perm
 import app.themelab.launcher.system.Permissions
 import app.themelab.launcher.system.ShizukuBridge
 import app.themelab.launcher.system.SystemActions
 import app.themelab.launcher.system.Torch
+import app.themelab.launcher.ui.FeedOverlay
 import app.themelab.launcher.ui.HomeActions
 import app.themelab.launcher.ui.HomeRoot
 import app.themelab.launcher.ui.Onboarding
@@ -60,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private val added = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private lateinit var widgetFlow: WidgetFlow
     private var askedAt = 0L
+    private lateinit var discover: DiscoverFeed
 
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isDefault.value = HomeRole.isDefault(this)
@@ -84,8 +89,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         Lab.init(this)
+        discover = DiscoverFeed(this)
         widgetFlow = WidgetFlow(this, Lab.widgets, onReady = ::placeWidget, say = ::say)
-        Lab.widgets.onRemoved = { id -> Lab.store.update { s -> s.copy(items = HomeLayout.compactPages(s.items.filter { it.widgetId != id })) } }
+        Lab.widgets.onRemoved = { id -> Lab.store.update { s -> Pages.tidy(s.copy(items = s.items.filter { it.widgetId != id })) } }
         WidgetIds.release(Lab.widgets, Lab.store.state)
         isDefault.value = HomeRole.isDefault(this)
         val actions = PhoneActions()
@@ -110,9 +116,31 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Lab.widgets.startListening()
+        discover.onStart()
+    }
+
+    override fun onPause() {
+        discover.onPause()
+        super.onPause()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        discover.attach()
+    }
+
+    override fun onDetachedFromWindow() {
+        discover.detach(isChangingConfigurations)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDestroy() {
+        discover.disconnect()
+        super.onDestroy()
     }
 
     override fun onStop() {
+        discover.onStop()
         Lab.widgets.stopListening()
         super.onStop()
     }
@@ -123,6 +151,7 @@ class MainActivity : ComponentActivity() {
         Lab.pause.tick()
         Lab.agenda.refresh()
         ShizukuBridge.refresh()
+        discover.onResume()
     }
 
     /** Home button pressed while we are the home app: close overlays, then return to the first page. */
@@ -163,7 +192,7 @@ class MainActivity : ComponentActivity() {
             val grid = s.config.grid
             val item = HomeItem(id, ItemKind.APPWIDGET, p.provider.flattenToString(), 0, 0, 0, p.spanX, p.spanY, widgetId = p.id)
             val placed = p.slot?.let { HomeLayout.place(s.items, grid, item, it.page, it.col, it.row) }
-            s.copy(items = HomeLayout.compactPages(placed ?: HomeLayout.addItem(s.items, grid, item, p.slot?.page ?: 0)))
+            Pages.tidy(s.copy(items = placed ?: HomeLayout.addItem(s.items, grid, item, p.slot?.page ?: 0)))
         }
         added.tryEmit(id)
     }
@@ -295,6 +324,14 @@ class MainActivity : ComponentActivity() {
                 }
                 else -> Permissions.open(this@MainActivity, p)
             }
+        }
+
+        override val feed: FeedOverlay?
+            get() = discover.takeIf { Lab.store.state.config.leftPage == LeftPage.DISCOVER }?.also { it.connect() }
+
+        override fun openGoogle() {
+            val google = packageManager.getLaunchIntentForPackage(DiscoverFeed.GOOGLE)
+            if (google == null || !start(google)) say("The Google app is not installed")
         }
 
         override fun backup() {

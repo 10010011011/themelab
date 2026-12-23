@@ -17,6 +17,12 @@ enum class IconShape(val id: String, val label: String) {
     ROUNDED("rounded", "Rounded"),
     SQUARE("square", "Square"),
     TEARDROP("teardrop", "Teardrop"),
+
+    // Shapes in the spirit of Material 3 Expressive.
+    COOKIE("cookie", "Cookie"),
+    CLOVER("clover", "Clover"),
+    FLOWER("flower", "Flower"),
+    SUNNY("sunny", "Sunny"),
     ;
 
     companion object {
@@ -42,6 +48,8 @@ data class ThemeColors(
     val onAccent: Int = 0xFF000000.toInt(),
     /** Take the accent from the wallpaper colours (Material You) in place of [accent]. */
     val accentFromWallpaper: Boolean = false,
+    /** Take the backgrounds and text colours from the wallpaper too, as Material 3 does. */
+    val surfacesFromWallpaper: Boolean = false,
     val sheet: Int = 0xFA0E0E10.toInt(),
     val card: Int = 0xFF1C1C1F.toInt(),
     val cardHigh: Int = 0xFF2B2B2F.toInt(),
@@ -222,6 +230,7 @@ object ThemeJson {
                 accent = if (c.o.optString("accent") == "wallpaper") dc.accent else c.color("accent", dc.accent),
                 onAccent = c.color("onAccent", dc.onAccent),
                 accentFromWallpaper = c.o.optString("accent") == "wallpaper",
+                surfacesFromWallpaper = c.o.optString("surfaces") == "wallpaper",
                 sheet = c.color("sheet", dc.sheet), card = c.color("card", dc.card), cardHigh = c.color("cardHigh", dc.cardHigh),
                 text = c.color("text", dc.text), textDim = c.color("textDim", dc.textDim), homeText = c.color("homeText", dc.homeText),
                 dock = c.color("dock", dc.dock), folder = c.color("folder", dc.folder), scrim = c.color("scrim", dc.scrim),
@@ -262,7 +271,7 @@ object ThemeLayout {
         val kept = state.items.filterNot { it.kind == ItemKind.WIDGET && it.ref in brought || it.id.startsWith("t:") }
         return state.copy(
             config = config.copy(cols = grid.cols, rows = grid.rows, showLabels = home.labels ?: config.showLabels),
-            items = HomeLayout.fitToGrid(home.items + kept, grid),
+            items = HomeLayout.fitToGrid(home.items + kept, grid, state.config.autoRemovePages),
         )
     }
 }

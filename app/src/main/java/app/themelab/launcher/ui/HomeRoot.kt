@@ -1,11 +1,14 @@
 package app.themelab.launcher.ui
 
+import androidx.compose.ui.input.pointer.PointerEventPass
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -42,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -87,8 +91,11 @@ import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.HomeLayout
 import app.themelab.launcher.logic.HomeOps
 import app.themelab.launcher.logic.HomeState
+import app.themelab.launcher.logic.LeftPage
+import app.themelab.launcher.logic.Pages
 import app.themelab.launcher.logic.Hover
 import app.themelab.launcher.logic.ItemKind
+import app.themelab.launcher.logic.Area
 import app.themelab.launcher.logic.Reconcile
 import app.themelab.launcher.logic.ShortcutRef
 import app.themelab.launcher.logic.WidgetSizing
@@ -132,6 +139,9 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
     val ui = remember { HomeUi() }
     val drawer = remember { DrawerState(scope) }
     val drag = remember { DragController() }
+    val panel = remember { LeftPanel(scope) }
+    // Read through a state: the swipe handler below is made once, and the setting can change after that.
+    val feed by rememberUpdatedState(actions.feed)
     /** The widget from the picker that is being dragged. */
     var carried by remember { mutableStateOf<WidgetEntry?>(null) }
 
@@ -148,8 +158,8 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
     }
     val shown = preview?.takeIf { drag.dragging }?.let { p -> p.copy(items = p.items.filter { it.id != drag.landingId }) } ?: base
 
-    val pages = pagesFor(if (drag.dragging) base.items else state.items, drag.dragging)
-    val pagerState = rememberPagerState(pageCount = { pages })
+    val pages = pagesFor(if (drag.dragging) base else state, drag.dragging || ui.selection?.carrying == true)
+    val pagerState = rememberPagerState(initialPage = state.mainPage.coerceIn(0, pages - 1), pageCount = { pages })
 
     fun geometryHover(page: Int, edges: Boolean): Hover {
         val item = drag.item ?: return Hover.Nowhere
@@ -221,6 +231,24 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
         scope.launch { pagerState.animateScrollToPage(page) }
     }
 
+    fun startSelection(ids: Set<String>) {
+        ui.resizeId = null
+        ui.folderId = null
+        drawer.close()
+        panel.close()
+        ui.selection = SelectState(store.state, ids)
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+
+    /** Done keeps what was moved and offers Undo; Cancel puts everything back. */
+    fun finishSelection(cancel: Boolean) {
+        val s = ui.selection ?: return
+        ui.selection = null
+        if (!s.changed(store.state)) return
+        if (cancel) store.update { s.restore(it) }
+        else ui.say(Hint("Home screen changed", "Undo", onAction = { store.update { s.restore(it) } }))
+    }
+
     val menus = HomeMenus(
         store, ui, env, actions, Lab.pause, widgetCounts,
         page = { pagerState.currentPage }, onAdded = { reveal(it) },
@@ -229,6 +257,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
             drag.press(HomeItem("s:${actions.refOf(s)}", ItemKind.SHORTCUT, actions.refOf(s), 0, 0, 0), DragOrigin.Outside)
         },
         closeDrawer = { drawer.close() },
+        onSelect = { startSelection(it) },
     )
 
     fun centreOf(cellCol: Int, cellRow: Int, sx: Int, sy: Int) =
@@ -288,7 +317,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
             return giveUp()
         }
         val landing = HomeOps.landingId(store.state, origin, item)
-        val done = next.copy(items = HomeLayout.compactPages(next.items))
+        val done = Pages.tidy(next.copy(pages = next.pageCount))
         if (target == Hover.Remove && origin != DragOrigin.Outside) {
             store.updateWithUndo { done }
             ui.say(Hint("Removed from home", "Undo", onAction = { store.undo() }, onGone = { WidgetIds.release(widgets, store.state) }))
@@ -309,7 +338,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
         }
         val newPage = done.items.firstOrNull { it.id == landing || it.id == folderId || it.id == (target as? Hover.Folder)?.targetId }?.page
         scope.launch {
-            // Empty pages are gone now, so the page may have another number; that must not be seen as a jump.
+            // With automatic removal the page may have another number now; that must not be seen as a jump.
             if (target is Hover.Cell && newPage != null && newPage != pagerState.currentPage) pagerState.scrollToPage(newPage)
             drag.settle(if (goal != null) cornerFor(item, goal) else drag.pointer - drag.grab, vanish)
         }
@@ -370,7 +399,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
 
     // Keep the layout in step with the installed apps, fill the dock once, and give new apps an icon if that is wanted.
     var known by remember { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(appState, cfg.drawer) {
+    LaunchedEffect(appState, cfg.drawer, cfg.taskbar) {
         if (!appState.loaded) return@LaunchedEffect
         val installed = appState.all.map { it.key }
         val missing = state.placedApps() - installed.toSet()
@@ -383,7 +412,8 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
             // Whatever turned up only now was not checked, so it is kept until the next round.
             var next = Reconcile.apps(s, installed) { it in alive || it !in missing }
             if (next.dock == null && dock.isNotEmpty()) next = next.copy(dock = dock.map { HomeItem(HomeLayout.appId(it), ItemKind.APP, it, 0, 0, 0) })
-            val inDock = next.dock.orEmpty().flatMap { listOf(it.ref) + it.children }.toSet()
+            // Icons in a hidden taskbar cannot be reached, so they do not count as placed.
+            val inDock = if (next.config.taskbar) next.dock.orEmpty().flatMap { listOf(it.ref) + it.children }.toSet() else emptySet()
             val grid = next.config.grid
             val items = when {
                 next.config.drawer == DrawerStyle.NONE -> HomeLayout.syncApps(next.items, grid, installed, inDock + next.hidden)
@@ -392,7 +422,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                 }
                 else -> next.items
             }
-            next.copy(items = HomeLayout.compactPages(items))
+            Pages.tidy(next.copy(items = items))
         }
     }
 
@@ -415,18 +445,28 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
         ui.menu = null
         ui.folderId = null
         ui.resizeId = null
+        panel.close()
     }
 
     // Home pressed: close everything, and go to the first page when nothing was open.
     LaunchedEffect(homeTick) {
         if (homeTick == 0) return@LaunchedEffect
-        val wasOpen = drawer.isOpen || ui.back()
+        val wasOpen = drawer.isOpen || panel.visible || ui.selection != null || ui.back()
+        finishSelection(cancel = false)
         ui.closeAll()
         drawer.close()
-        if (!wasOpen) pagerState.animateScrollToPage(0)
+        panel.close()
+        feed?.close()
+        if (!wasOpen) pagerState.animateScrollToPage(store.state.mainPage.coerceIn(0, store.state.pageCount - 1))
     }
     // A launcher has nothing to go back to, so back only closes what is open.
-    BackHandler(enabled = true) { if (!ui.back()) drawer.close() }
+    BackHandler(enabled = true) {
+        when {
+            ui.selection != null && ui.screen == null -> finishSelection(cancel = false)
+            panel.visible && ui.screen == null -> panel.close()
+            !ui.back() -> drawer.close()
+        }
+    }
 
     val folder = ui.folderId?.let { id -> (preview ?: state).find(id)?.takeIf { it.kind == ItemKind.FOLDER } }
     LaunchedEffect(ui.folderId, state) { if (ui.folderId != null && state.find(ui.folderId.orEmpty())?.kind != ItemKind.FOLDER) ui.folderId = null }
@@ -439,17 +479,44 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
     }
     val links = HomeLinks(ask = { actions.ask(it) }, search = { drawer.open(search = true) }, open = { actions.open(it) })
 
+    val selecting = ui.selection
+    val topRoom by animateDpAsState(if (selecting != null) 58.dp else 0.dp, spring(dampingRatio = 0.75f, stiffness = 380f), label = "topRoom")
+    val toolRoom by animateDpAsState(if (selecting != null) 68.dp else 0.dp, spring(dampingRatio = 0.75f, stiffness = 380f), label = "toolRoom")
+    if (!cfg.taskbar) SideEffect { drag.dock = Area.NONE }
+    var useGoogle by remember { mutableStateOf(false) }
+
     CompositionLocalProvider(LocalLinks provides links) {
-        Box(Modifier.fillMaxSize().testTag("home").onSizeChanged { drag.screenWidth = it.width.toFloat() }.dragOwner(drag)) {
+        Box(
+            Modifier.fillMaxSize().testTag("home").onSizeChanged { drag.screenWidth = it.width.toFloat() }.dragOwner(drag)
+                .pinchIn(enabled = { !drag.busy && !drawer.isOpen && !panel.visible && ui.screen == null && ui.folderId == null && ui.selection == null }) {
+                    ui.menu = null
+                    ui.screen = Screen.Pages
+                },
+        ) {
             val swipe by rememberUpdatedState(cfg)
             Column(
                 Modifier.fillMaxSize()
                     .graphicsLayer {
                         val away = maxOf(drawer.progress.takeIf { swipe.drawer != DrawerStyle.SIDE_TRAY } ?: 0f, covered)
-                        alpha = 1f - away
+                        val left = maxOf(panel.progress.value, feed?.progress ?: 0f)
+                        alpha = (1f - away) * (1f - 0.7f * left)
+                        translationX = left * size.width * 0.3f
                         scaleX = 1f - 0.06f * away
                         scaleY = scaleX
                     }
+                    .swipeFromFirstPage(
+                        enabled = {
+                            swipe.leftPage != LeftPage.NONE && pagerState.currentPage == 0 && !pagerState.isScrollInProgress &&
+                                !drag.busy && ui.selection == null && !drawer.isOpen && ui.folderId == null &&
+                                ui.resizeId == null && ui.screen == null && ui.menu == null && !panel.visible
+                        },
+                        onStart = {
+                            useGoogle = swipe.leftPage == LeftPage.DISCOVER && feed?.available == true
+                            if (useGoogle) feed?.startScroll()
+                        },
+                        onMove = { p -> if (useGoogle) feed?.scroll(p) else panel.drag(p) },
+                        onEnd = { p, v -> if (useGoogle) feed?.endScroll() else panel.settle(swipeOpens(p, v)) },
+                    )
                     .homeSwipes(
                         blocked = { drag.busy || widgets.ownsVertical || drawer.isOpen || ui.resizeId != null },
                         onUp = { if (swipe.drawer == DrawerStyle.SWIPE_UP) drawer.dragBy(it) },
@@ -458,7 +525,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                     )
                     .statusBarsPadding().navigationBarsPadding(),
             ) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(18.dp + topRoom))
                 Workspace(
                     shown.items, env, pagerState, drag, ghost, (hover as? Hover.Folder)?.targetId, calls,
                     onEmptyPress = { at ->
@@ -468,12 +535,45 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                     },
                     onEmptyDoubleTap = { gesture(cfg.doubleTap) },
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp),
+                    selected = selecting?.ids.orEmpty(),
+                    carrying = selecting?.carrying == true,
                 )
-                PageDots(pages, pagerState.currentPage, adding = drag.dragging)
-                DockBar(shown.dock.orEmpty(), env, drag, (hover as? Hover.Dock)?.index, (hover as? Hover.Folder)?.targetId, calls)
+                Spacer(Modifier.height(toolRoom))
+                PageDots(
+                    pages, pagerState.currentPage, adding = drag.dragging || selecting?.carrying == true,
+                    onLongPress = { if (!drag.busy && ui.selection == null) ui.screen = Screen.Pages },
+                )
+                if (cfg.taskbar) {
+                    DockBar(
+                        shown.dock.orEmpty(), env, drag, (hover as? Hover.Dock)?.index, (hover as? Hover.Folder)?.targetId, calls,
+                        selected = selecting?.ids.orEmpty(), carrying = selecting?.carrying == true,
+                    )
+                } else {
+                    Spacer(Modifier.height(10.dp))
+                }
             }
 
-            if (cfg.drawer == DrawerStyle.SIDE_TRAY && !drag.busy) EdgeHandle(drawer, Modifier.align(Alignment.CenterEnd))
+            if (cfg.drawer == DrawerStyle.SIDE_TRAY && !drag.busy && selecting == null) EdgeHandle(drawer, Modifier.align(Alignment.CenterEnd))
+
+            if (selecting != null) {
+                SelectLayer(
+                    selecting, store, env, drag, pagerState,
+                    bottomRoom = 20.dp + if (cfg.taskbar) env.iconSize + 46.dp else 10.dp,
+                    say = { ui.say(it) },
+                    onDone = { finishSelection(cancel = false) },
+                    onCancel = { finishSelection(cancel = true) },
+                )
+            }
+
+            if (panel.visible) {
+                GlancePanel(
+                    panel, env, appState.all.filter { it.key !in state.hidden }, actions,
+                    explainDiscover = cfg.leftPage == LeftPage.DISCOVER,
+                    onSearch = { drawer.open(search = true) },
+                    onOpenApp = { open(it, null) },
+                    onAsk = { actions.ask(it) },
+                )
+            }
 
             if (cfg.drawer != DrawerStyle.NONE || drawer.visible) {
                 val listed = remember(appState.all, state.hidden, state.names) { AppSearch.sorted(appState.all.filter { it.key !in state.hidden }) { env.label(it) } }
@@ -533,7 +633,10 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                 if (edge != 0 && pagerState.currentPage + edge in 0 until pages) TurnHint(edge) { turning.value }
             }
 
-            Screens(ui, store, env, widgetVersion, drag, actions, appState, onLift = { e, w, h ->
+            Screens(ui, store, env, widgetVersion, drag, actions, appState, onOpenPage = { page ->
+                ui.screen = null
+                scope.launch { pagerState.animateScrollToPage(page) }
+            }, onLift = { e, w, h ->
                 carried = e
                 drag.press(widgetItem(store.state, e, w, h), DragOrigin.Outside)
             }, onAdd = { e, w, h ->
@@ -693,6 +796,33 @@ private fun AsleepDialog(app: AppInfo, env: ItemEnv, onDismiss: () -> Unit, onOp
     }
 }
 
+/** Two fingers drawn together show all pages. */
+private fun Modifier.pinchIn(enabled: () -> Boolean, onPinch: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var start = 0f
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val fingers = event.changes.filter { it.pressed }
+            if (fingers.size == 2) {
+                val gap = (fingers[0].position - fingers[1].position).getDistance()
+                if (start == 0f) {
+                    start = gap
+                } else if (gap < start * 0.7f && enabled()) {
+                    onPinch()
+                    // The rest of this gesture belongs to nobody.
+                    var rest = event
+                    while (rest.changes.any { it.pressed }) {
+                        rest.changes.forEach { it.consume() }
+                        rest = awaitPointerEvent(PointerEventPass.Initial)
+                    }
+                    return@awaitEachGesture
+                }
+            }
+        } while (event.changes.any { it.pressed })
+    }
+}
+
 /** Vertical swipes on the pages and the dock. Up drags the drawer along, down does what is set for it. */
 private fun Modifier.homeSwipes(blocked: () -> Boolean, onUp: (Float) -> Unit, onUpEnd: (Float) -> Unit, onDown: () -> Unit): Modifier = pointerInput(Unit) {
     val far = 44.dp.toPx()
@@ -750,6 +880,7 @@ private fun Screens(
     drag: DragController,
     actions: HomeActions,
     appState: AppState,
+    onOpenPage: (Int) -> Unit,
     onLift: (WidgetEntry, Int, Int) -> Unit,
     onAdd: (WidgetEntry, Int, Int) -> Unit,
 ) {
@@ -761,6 +892,7 @@ private fun Screens(
             Screen.Settings -> HomeSettings(store, appState, env, actions, onScreen = { ui.screen = it }, onClose = close)
             Screen.Island -> IslandSettingsScreen(onClose = close, onPermissions = { ui.screen = Screen.Permissions })
             Screen.Permissions -> PermissionScreen(actions, onClose = close)
+            Screen.Pages -> PageEditor(store, env, onOpenPage, onClose = close)
             is Screen.Widgets -> WidgetPicker(
                 s.pkg, Lab.widgets, widgetVersion, env.config.grid, drag.cell, onAdd, onLift, onClose = close,
             )

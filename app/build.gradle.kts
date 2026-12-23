@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.io.FileInputStream
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -19,21 +20,31 @@ configure<ApplicationExtension> {
         applicationId = "app.themelab.launcher"
         minSdk = 31
         targetSdk = 36
-        // CI numbers its builds, so each one installs over the last. A build on your own computer gets a low number.
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100) ?: 100
-        versionName = "0.2.0"
+        // Minutes since 2026 began: a newer build always installs over an older one, whether GitHub or your computer made it.
+        versionCode = ((System.currentTimeMillis() - 1_767_225_600_000L) / 60_000L).toInt()
+        versionName = "0.3.0"
     }
 
-    var releaseSigning = signingConfigs.getByName("debug")
+    // Every build is signed with the same key, so any ThemeLab APK installs over any other.
+    // A keystore.properties file, if there is one, takes over.
     val keystorePropertiesFile = rootProject.file("keystore.properties")
-    if (keystorePropertiesFile.exists()) {
-        val keystoreProperties = Properties()
-        FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
-        releaseSigning = signingConfigs.create("release") {
+    val releaseSigning = signingConfigs.create("themelab") {
+        if (keystorePropertiesFile.exists()) {
+            val keystoreProperties = Properties()
+            FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
             keyAlias = keystoreProperties.getProperty("keyAlias")
             keyPassword = keystoreProperties.getProperty("keyPassword")
             storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
             storePassword = keystoreProperties.getProperty("storePassword")
+        } else {
+            // Not under build/, which "gradle clean" would delete between writing the key and using it.
+            val key = rootProject.file(".gradle/themelab.p12")
+            key.parentFile.mkdirs()
+            key.writeBytes(Base64.getMimeDecoder().decode(rootProject.file("ci/themelab.p12.b64").readText()))
+            keyAlias = "themelab"
+            keyPassword = "themelab"
+            storeFile = key
+            storePassword = "themelab"
         }
     }
 
@@ -56,6 +67,7 @@ configure<ApplicationExtension> {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     lint {

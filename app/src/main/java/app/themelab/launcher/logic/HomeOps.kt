@@ -172,9 +172,8 @@ object HomeOps {
         return after.items.any { it.id != landingId && old[it.id].let { o -> o != null && o != it } }
     }
 
-    fun remove(state: HomeState, id: String): HomeState = state.copy(
-        items = HomeLayout.compactPages(HomeLayout.remove(state.items, id)),
-        dock = state.dock?.filter { it.id != id },
+    fun remove(state: HomeState, id: String): HomeState = Pages.tidy(
+        state.copy(items = HomeLayout.remove(state.items, id), dock = state.dock?.filter { it.id != id }),
     )
 }
 
