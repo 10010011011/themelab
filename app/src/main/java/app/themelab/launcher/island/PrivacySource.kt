@@ -60,7 +60,10 @@ class PrivacySource(context: Context) {
 
     /** A recording that Android has silenced hears nothing, so it does not count. */
     private fun microphone(active: List<AudioRecordingConfiguration>) =
-        show(SystemEvents.MIC_ID, active.any { !it.isClientSilenced }) { SystemEvents.microphone() }
+        show(SystemEvents.MIC_ID, active.any { !it.isClientSilenced }) {
+            // Timed from now, so the island shows how long the recording has run.
+            SystemEvents.microphone().copy(clock = ClockSpec(System.currentTimeMillis(), countDown = false))
+        }
 
     private fun show(id: String, on: Boolean, activity: () -> IslandActivity) {
         if (on == id in shown) return

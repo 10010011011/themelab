@@ -8,7 +8,7 @@ The list lives in `system/Permissions.kt` (`Perm`). The Permissions screen is dr
 |---|---|---|---|
 | Home app | Android's question | Being the home screen; apps' own shortcuts on long press | The start screen explains it |
 | Notification access | System settings | Music, timers, calls, messages on the island; dots on icons; holding back notifications of paused apps | Those are missing; the music widget says so |
-| Accessibility service | System settings | Drawing the island; locking on double tap; closing paused apps opened from elsewhere | No island; a pause only holds inside ThemeLab |
+| Accessibility service | System settings | Drawing the island; locking on double tap; closing paused apps opened from elsewhere; a tap beside recent apps goes home | No island; a pause only holds inside ThemeLab |
 | Run in the background | Android's question | Keeps battery saving from stopping the island | The island may vanish after a while |
 | Nearby devices (`BLUETOOTH_CONNECT`) | Question in the app | Name and battery of Bluetooth devices | The island only says that one connected |
 | Calendar (`READ_CALENDAR`) | Question in the app | Next event under the clock, calendar widget, count-down | The calendar widget offers to turn it on |
@@ -19,6 +19,8 @@ The list lives in `system/Permissions.kt` (`Perm`). The Permissions screen is dr
 A runtime permission that was refused twice is not asked for again by Android. ThemeLab notices that no question appeared and opens App info, where it can be switched on.
 
 **Restricted settings.** On Android 13 and newer, apps that were not installed from a store may not have notification access or the accessibility service at first. Try to switch it on once, then App info -> three dots -> Allow restricted settings. The Permissions screen explains this when it applies.
+
+**What the accessibility service reads.** Android grants "read the screen" to the whole service, so the system says it can. ThemeLab looks at which app is in front, and reads a layout only when that is the system's recent apps app, to find where no card or button is (`island/RecentsDismiss.kt`). The switch is under Dynamic Island.
 
 ## Given at install
 

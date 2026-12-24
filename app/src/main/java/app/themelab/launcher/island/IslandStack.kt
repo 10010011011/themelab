@@ -24,14 +24,19 @@ object IslandStack {
                 a.id.startsWith(SystemEvents.CONN_PREFIX) -> s.showConnections
                 else -> true
             }
+            IslandKind.DEVICE -> s.keepDevices
             IslandKind.CHARGING -> true
         }
     }
 
     /** Persistent activities, highest priority first, newest first within a priority. */
-    fun ordered(all: List<IslandActivity>): List<IslandActivity> =
-        all.filter { it.transientMs == 0L }
+    fun ordered(all: List<IslandActivity>): List<IslandActivity> {
+        val persistent = all.filter { it.transientMs == 0L }
+        // A call uses the microphone, so a second "recording" activity beside it would only repeat it.
+        val inCall = persistent.any { it.kind == IslandKind.CALL }
+        return persistent.filterNot { inCall && it.id == SystemEvents.MIC_ID }
             .sortedWith(compareByDescending<IslandActivity> { it.kind.priority }.thenByDescending { it.postedAt })
+    }
 
     /** The newest short-lived alert, if any. Alerts pre-empt the normal presentation. */
     fun alert(all: List<IslandActivity>): IslandActivity? =
@@ -47,6 +52,13 @@ object IslandStack {
     /** A short-lived alert that is being expanded stays for a while as a normal activity, so its card can stay open. */
     fun promoted(a: IslandActivity, lifetimeMs: Long): IslandActivity =
         if (a.transientMs > 0L) a.copy(transientMs = 0L, lifetimeMs = lifetimeMs, autoExpand = false) else a
+
+    /** The place of the activity that was in focus, after the list changed. */
+    fun keepFocus(before: List<IslandActivity>, after: List<IslandActivity>, focus: Int): Int {
+        val id = before.getOrNull(focus)?.id
+        val index = after.indexOfFirst { it.id == id }
+        return if (index >= 0) index else clampFocus(focus, after.size)
+    }
 
     fun clampFocus(focus: Int, count: Int): Int = if (count <= 0) 0 else focus.coerceIn(0, count - 1)
 

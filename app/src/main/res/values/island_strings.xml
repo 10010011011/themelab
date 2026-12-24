@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="island_service_label">ThemeLab Dynamic Island</string>
-    <string name="island_service_desc">Draws the Dynamic Island around your camera, locks the screen when you double-tap the home screen, and closes apps you paused for the day. It is told which app is in front, but it cannot read what is on your screen.</string>
+    <string name="island_service_desc">Draws the Dynamic Island around your camera, locks the screen when you double-tap the home screen, closes apps you paused for the day, and lets a tap beside the cards in recent apps go home. It is told which app is in front. The only screen it reads is recent apps, to find the empty space.</string>
     <string name="island_listener_label">ThemeLab Dynamic Island</string>
 </resources>

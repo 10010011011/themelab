@@ -1,20 +1,15 @@
 package app.themelab.launcher.island
 
-import android.Manifest
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
-import androidx.core.content.IntentCompat
 import app.themelab.launcher.Lab
 import app.themelab.launcher.data.AgendaEvent
 import app.themelab.launcher.system.Torch
@@ -45,71 +40,6 @@ class ModeSource(private val context: Context) {
 
     fun stop() {
         runCatching { context.unregisterReceiver(receiver) }
-    }
-}
-
-/**
- * Names and battery levels of Bluetooth devices as they connect. Needs the Nearby devices permission: Android sends
- * these messages only to apps that have it, so nothing arrives until it is given, and [ConnectivitySource] then still
- * says that something connected.
- */
-class BluetoothSource(private val context: Context) {
-    private val main = Handler(Looper.getMainLooper())
-    private val levels = HashMap<String, Int>()
-    private val waiting = HashMap<String, Runnable>()
-
-    private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            val device = IntentCompat.getParcelableExtra(i, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
-            val address = device.address
-            when (i.action) {
-                BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                    // Headphones say how full they are a moment after they connect.
-                    val r = Runnable {
-                        waiting.remove(address)
-                        announce(device)
-                    }
-                    waiting.put(address, r)?.let { main.removeCallbacks(it) }
-                    main.postDelayed(r, SETTLE_MS)
-                }
-                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                    levels.remove(address)
-                    waiting.remove(address)?.let { main.removeCallbacks(it) }
-                }
-                BATTERY_CHANGED -> levels[address] = i.getIntExtra(BATTERY_LEVEL, -1)
-            }
-        }
-    }
-
-    @SuppressLint("MissingPermission") // The message that leads here only arrives with the permission.
-    private fun announce(device: BluetoothDevice) {
-        if (!IslandHub.settings.value.showConnections || !allowed(context)) return
-        val name = runCatching { device.alias ?: device.name }.getOrNull().orEmpty()
-        IslandHub.post(SystemEvents.connected(SystemEvents.Link.BLUETOOTH, name, levels[device.address]?.takeIf { it in 0..100 }))
-    }
-
-    fun start() {
-        val filter = IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED).apply {
-            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            addAction(BATTERY_CHANGED)
-        }
-        // These come from the Bluetooth app and not from the system itself, so the receiver has to be open. Only Android may send them.
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
-    }
-
-    fun stop() {
-        runCatching { context.unregisterReceiver(receiver) }
-        main.removeCallbacksAndMessages(null)
-        waiting.clear()
-    }
-
-    companion object {
-        private const val SETTLE_MS = 1_600L
-        private const val BATTERY_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
-        private const val BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
-
-        fun allowed(context: Context): Boolean =
-            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
     }
 }
 
