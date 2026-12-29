@@ -1,22 +1,27 @@
 {
   "schema": 1,
   "id": "expressive",
-  "name": "Expressive",
+  "name": "Material 3 Expressive",
   "author": "ThemeLab",
-  "about": "Material 3 Expressive: colours from your wallpaper, big round corners, cookie icons.",
+  "about": "Bold clock, tonal controls and springy, shape-changing actions.",
+  "preview": "preview.jpg",
+  "wallpaper": "wallpaper.jpg",
 
   "colors": {
-    "accent": "wallpaper",
-    "surfaces": "wallpaper",
-    "homeText": "#FFFFFF",
-    "scrim": "#99000000"
+    "accent": "#FFB2BC", "onAccent": "#500F23",
+    "sheet": "#FA190F19", "card": "#32202B", "cardHigh": "#4B303C",
+    "text": "#FFEBEE", "textDim": "#DCC0C6", "homeText": "#FFFFFF",
+    "dock": "#DA481528", "folder": "#9AF7C7D5", "scrim": "#991B0C1C"
   },
 
   "shapes": { "card": 30, "chip": 22, "menu": 32, "folder": 26, "dock": 40, "widget": 32 },
 
-  "icons": { "shape": "cookie", "look": "original" },
+  "icons": { "shape": "circle", "look": "mono", "fg": "#581632", "bg": "#FFE1DF" },
 
-  "type": { "clockWeight": 600 },
-
-  "island": { "fill": "#000000", "radius": 44 }
+  "type": { "clockWeight": 800 },
+  "home": { "cols": 4, "rows": 6, "items": [
+    { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+    { "kind": "widget", "ref": "music", "col": 0, "row": 2, "w": 4, "h": 1 },
+    { "kind": "widget", "ref": "search", "col": 0, "row": 5, "w": 4, "h": 1 }
+  ] }
 }

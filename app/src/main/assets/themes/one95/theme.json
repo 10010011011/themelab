@@ -1,0 +1,18 @@
+{
+  "schema": 1, "id": "one95", "name": "One UI 9.5", "author": "ThemeLab",
+  "about": "A warm, spacious layout with rounded focus blocks and low controls.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#FFAC90", "onAccent": "#451608", "sheet": "#FB110E0E",
+    "card": "#FF282424", "cardHigh": "#FF413938", "textDim": "#C8BFC1",
+    "homeText": "#361E28", "dock": "#5CFFF7EA", "folder": "#88FFF3E6", "scrim": "#80342128"
+  },
+  "shapes": { "card": 26, "chip": 24, "menu": 26, "folder": 20, "dock": 30, "widget": 24 },
+  "icons": { "shape": "rounded", "look": "original", "fg": "#7E280F", "bg": "#FFE1D2" },
+  "type": { "clockWeight": 430 },
+  "home": { "cols": 4, "rows": 6, "items": [
+    { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+    { "kind": "widget", "ref": "brief", "col": 0, "row": 2, "w": 2, "h": 2 },
+    { "kind": "widget", "ref": "battery", "col": 2, "row": 2, "w": 2, "h": 2 }
+  ] }
+}

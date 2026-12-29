@@ -23,8 +23,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import app.themelab.launcher.Lab
 import app.themelab.launcher.theme.ThemeIsland
+import app.themelab.launcher.Lab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -95,6 +95,7 @@ class IslandWindowController(private val service: AccessibilityService) {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_TIME_CHANGED) Lab.focusTimer.sync()
             recompute()
         }
     }
@@ -164,6 +165,7 @@ class IslandWindowController(private val service: AccessibilityService) {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         }
@@ -260,7 +262,7 @@ class IslandWindowController(private val service: AccessibilityService) {
             Log.i(TAG, info)
             IslandHub.setScreenInfo(info)
         }
-        look = Lab.theme().island
+        look = ThemeIsland(radius = s.islandTheme.radius)
         settingsState = s
         layout = lay
         calibrating = lastCalibrating

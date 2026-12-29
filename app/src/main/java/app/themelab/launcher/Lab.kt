@@ -11,6 +11,7 @@ import app.themelab.launcher.data.SafeFile
 import app.themelab.launcher.data.ScreenTime
 import app.themelab.launcher.data.ShortcutRepository
 import app.themelab.launcher.island.IslandHub
+import app.themelab.launcher.island.FocusTimer
 import app.themelab.launcher.logic.LaunchBook
 import app.themelab.launcher.system.ShizukuBridge
 import app.themelab.launcher.system.Torch
@@ -38,6 +39,7 @@ class ThemeLabApp : Application() {
  * process and share these, so a pause set on the home screen is known to the listener at once.
  */
 object Lab {
+    lateinit var focusTimer: FocusTimer private set
     lateinit var themes: ThemeRepository private set
     lateinit var store: HomeStore private set
     lateinit var apps: AppRepository private set
@@ -56,6 +58,7 @@ object Lab {
         ready = true
         val app = context.applicationContext ?: context
         IslandHub.init(app)
+        focusTimer = FocusTimer(app)
         themes = ThemeRepository(app)
         store = HomeStore(app)
         apps = AppRepository(app) { IconStyle.of(store.state.config, theme()) }

@@ -58,6 +58,37 @@ fun GlyphIcon(glyph: Glyph, color: Color, modifier: Modifier = Modifier) {
             }
             Glyph.PHONE -> shape(PHONE)
             Glyph.BELL -> shape(BELL)
+            Glyph.BELL_OFF -> {
+                drawLine(color, p(.09f, .1f), p(.91f, .92f), .09f * w, StrokeCap.Round)
+                val strip = poly(0f to .14f, .14f to 0f, 1f to .86f, .86f to 1f).apply {
+                    transform(androidx.compose.ui.graphics.Matrix().apply { scale(24f / w, 24f / h) })
+                }
+                shape(Path.combine(PathOperation.Difference, BELL, strip))
+            }
+            Glyph.VOLUME -> {
+                drawPath(poly(.06f to .34f, .26f to .34f, .5f to .13f, .5f to .87f, .26f to .66f, .06f to .66f), color)
+                for (r in listOf(.23f, .4f)) drawArc(color, -53f, 106f, false, p(.51f-r, .5f-r),
+                    Size(w * r * 2, h * r * 2), style = Stroke(.08f * w, cap = StrokeCap.Round))
+            }
+            Glyph.EARBUDS -> {
+                for (d in listOf(-1f, 1f)) {
+                    val x = .5f + .235f * d
+                    drawCircle(color, .19f * w, p(x, .3f))
+                    drawLine(color, p(x + .105f * d, .33f), p(x + .105f * d, .83f), .14f * w, StrokeCap.Round)
+                }
+            }
+            Glyph.HOTSPOT -> {
+                drawCircle(color, .105f * w)
+                for (r in listOf(.25f, .41f)) for (start in listOf(-56f, 124f)) {
+                    drawArc(color, start, 112f, false, p(.5f-r, .5f-r), Size(w * r * 2, h * r * 2),
+                        style = Stroke(.073f * w, cap = StrokeCap.Round))
+                }
+            }
+            Glyph.LOCK -> {
+                drawRoundRect(color, p(.2f, .44f), Size(w * .6f, h * .46f), CornerRadius(w * .1f))
+                drawArc(color, 180f, 180f, false, p(.33f, .1f), Size(.34f * w, .35f * h), style = Stroke(.09f * w))
+                drawLine(color, p(.33f, .27f), p(.33f, .49f), .09f * w)
+            }
             Glyph.PLAY -> drawPath(poly(0.30f to 0.20f, 0.30f to 0.80f, 0.80f to 0.50f), color)
             Glyph.PAUSE -> {
                 drawRect(color, topLeft = p(0.26f, 0.20f), size = Size(0.18f * w, 0.60f * h))

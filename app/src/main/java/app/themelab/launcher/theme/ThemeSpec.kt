@@ -1,6 +1,7 @@
 package app.themelab.launcher.theme
 
 import app.themelab.launcher.logic.GridSpec
+import app.themelab.launcher.logic.ClockFace
 import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.HomeLayout
 import app.themelab.launcher.logic.HomeState
@@ -35,6 +36,7 @@ enum class IconLook(val id: String, val label: String) {
 
     /** One colour on a plain plate, from the icon's own monochrome layer when it has one. */
     MONO("mono", "One colour"),
+    GLASS("glass", "Glass"),
     ;
 
     companion object {
@@ -115,7 +117,9 @@ data class ThemeSpec(
     val dir: String = "",
 ) {
     companion object {
-        val STOCK = ThemeSpec("stock", "Stock", "ThemeLab", "The plain look ThemeLab starts with.")
+        val STOCK = ThemeSpec("stock", "Default", "ThemeLab", "The original ThemeLab layout and system icons.",
+            dir = "stock", preview = "preview.jpg", wallpaper = "wallpaper.jpg")
+        val baseIds = listOf("stock", "expressive", "liquid", "one95", "one10", "focus", "nord", "bloom", "matcha", "dune", "nocturne", "paper")
     }
 }
 
@@ -263,7 +267,8 @@ object ThemeLayout {
      * was there before flows around them, and native widgets the theme brings itself are not doubled.
      */
     fun apply(state: HomeState, spec: ThemeSpec, withLayout: Boolean): HomeState {
-        val config = state.config.copy(themeId = spec.id, iconShape = "", iconLook = "")
+        val config = state.config.copy(themeId = spec.id, iconShape = "", iconLook = "", accent = 0, clockWeight = 0,
+            clockFace = ClockFace.THEME, systemPalette = false)
         val home = spec.home
         if (!withLayout || home == null) return state.copy(config = config)
         val grid = home.grid ?: config.grid

@@ -25,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -44,7 +46,7 @@ class ConnectivitySource(private val context: Context) {
             val now = SystemClock.elapsedRealtime()
             if (now < armedAt || !SystemEvents.shouldAnnounce(lastWifi, now)) return
             lastWifi = now
-            if (IslandHub.settings.value.showConnections) IslandHub.post(SystemEvents.connected(SystemEvents.Link.WIFI, ""))
+            if (IslandHub.settings.value.showConnections) IslandHub.alert(SystemEvents.connected(SystemEvents.Link.WIFI, ""))
         }
     }
 
@@ -52,9 +54,9 @@ class ConnectivitySource(private val context: Context) {
         override fun onReceive(c: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_USER_PRESENT ->
-                    if (IslandHub.settings.value.showUnlock && keyguard?.isDeviceSecure == true) IslandHub.post(DeviceLogic.unlock())
+                    if (IslandHub.settings.value.showUnlock && keyguard?.isDeviceSecure == true) IslandHub.alert(DeviceLogic.unlock())
                 HOTSPOT_CHANGED ->
-                    if (intent.getIntExtra("wifi_state", 0) == HOTSPOT_ON && IslandHub.settings.value.showConnections) {
+                    if (intent.getIntExtra("wifi_state", 0) == HOTSPOT_ON) {
                         IslandHub.post(DeviceLogic.hotspot())
                     } else {
                         IslandHub.remove(DeviceLogic.HOTSPOT_ID)
@@ -162,7 +164,7 @@ class DeviceSource(private val context: Context) : IslandHandler {
         // What is connected now gets its place on the island without a pop-up.
         refresh()
         armed = true
-        scope.launch { IslandHub.settings.collect { refresh() } }
+        scope.launch { IslandHub.settings.map { it.keepDevices }.distinctUntilChanged().collect { refresh() } }
     }
 
     fun stop() {
@@ -208,11 +210,13 @@ class DeviceSource(private val context: Context) : IslandHandler {
                 continue
             }
             val battery = if (link == SystemEvents.Link.BLUETOOTH) batteryOf(device) else null
-            val isNew = present.put(link, device) == null
+            val previous = present.put(link, device)
+            val isNew = previous == null || (device.address.isNotEmpty() && previous.address != device.address)
+            if (isNew) hidden.remove(link)
             val time = SystemClock.elapsedRealtime()
             if (isNew && armed && settings.showConnections && SystemEvents.shouldAnnounce(announced[link] ?: 0L, time)) {
                 announced[link] = time
-                IslandHub.post(SystemEvents.connected(link, device.name, battery))
+                IslandHub.alert(SystemEvents.connected(link, device.name, battery))
             }
             if (!settings.keepDevices || link in hidden) {
                 if (posted.remove(link) != null) IslandHub.remove(DeviceLogic.id(link))
@@ -245,7 +249,7 @@ class DeviceSource(private val context: Context) : IslandHandler {
         if (!started || !allowed() || !IslandHub.settings.value.showConnections) return
         val name = runCatching { device.alias ?: device.name }.getOrNull().orEmpty()
         if (present[SystemEvents.Link.BLUETOOTH] != null) return
-        IslandHub.post(SystemEvents.connected(SystemEvents.Link.BLUETOOTH, name))
+        IslandHub.alert(SystemEvents.connected(SystemEvents.Link.BLUETOOTH, name))
     }
 
     override fun onAction(activityId: String, actionId: String): Boolean {

@@ -49,6 +49,12 @@ import app.themelab.launcher.island.SystemEvents
 import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.ItemKind
 import app.themelab.launcher.theme.ThemeIsland
+import app.themelab.launcher.theme.ThemeSpec
+import app.themelab.launcher.theme.WallpaperFiles
+import app.themelab.launcher.logic.HomeConfig
+import app.themelab.launcher.logic.HomeState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -151,7 +157,7 @@ class ScreensTest {
         shot("07-settings")
         tapText("Home screen")
         shot("08-home-screen-settings")
-        rule.onNodeWithText("Done")
+        rule.onNodeWithText("Done").assertExists()
         tapText("Done")
         home.hold(home.cell(3, 5))
         home.let()
@@ -231,6 +237,142 @@ class ScreensTest {
         }
         home.pass(900)
         shot("14-island", "islands")
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-mdpi")
+    fun phaseTwoPacksAndWallpapers() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        Lab.themes.load()
+        val packs = Lab.themes.themes.value
+        assertEquals(Lab.themes.problems.value.joinToString(), ThemeSpec.baseIds, packs.take(ThemeSpec.baseIds.size).map { it.id })
+        val icons = apps.take(4).mapIndexed { i, app -> home.icon(app.label, 0, i, 4) }
+        val clock = HomeItem("w:clock", ItemKind.WIDGET, "clock", 0, 0, 0, 4, 2)
+        val battery = HomeItem("w:battery", ItemKind.WIDGET, "battery", 0, 0, 2, 2, 2)
+        val brief = HomeItem("w:brief", ItemKind.WIDGET, "brief", 0, 2, 2, 2, 2)
+        val timer = HomeItem("w:session", ItemKind.WIDGET, "session", 0, 0, 5, 4, 1)
+        Lab.store.update { HomeState(HomeConfig(), icons + listOf(clock, battery, brief, timer), emptyList()) }
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            val c = Lab.store.state.config
+            ThemeLabTheme(Lab.themes.byId(c.themeId), config = c) {
+                HomeRoot(AppState(apps, loaded = true), Lab.store, 0, home.actions)
+            }
+        }
+        packs.take(ThemeSpec.baseIds.size).forEach { spec ->
+            assertNotNull(spec.id, Lab.themes.picture(spec, spec.preview))
+            assertNotNull(spec.id, WallpaperFiles.load(context, Lab.themes, spec.id))
+            rule.runOnUiThread { Lab.store.update { it.copy(config = it.config.copy(themeId = spec.id, wallpaper = spec.id)) } }
+            home.pass(900)
+            shot("phase2-${spec.id}")
+        }
+        rule.runOnUiThread {
+            Lab.store.update { it.copy(config = it.config.copy(wallpaper = "gradient:aurora", wallpaperSaturation = 80)) }
+        }
+        home.pass(550)
+        shot("gradient-aurora")
+    }
+
+    @Test fun timerActionsStayInSyncWithTheIsland() {
+        val id = app.themelab.launcher.island.FocusTimer.ID
+        rule.runOnUiThread {
+            val timer = Lab.focusTimer
+            timer.reset()
+            try {
+                timer.toggle()
+                assertEquals(true, timer.state.value.running)
+                val a = IslandHub.ui.value.activities.first { it.id == id }
+                assertEquals(IslandKind.TIMER, a.kind)
+                assertEquals(true, IslandHub.performAction(id, "toggle"))
+                assertEquals(false, timer.state.value.running)
+                assertEquals(true, timer.state.value.active)
+                assertEquals(true, IslandHub.performAction(id, "stop"))
+                assertEquals(false, timer.state.value.active)
+                assertEquals(false, IslandHub.ui.value.activities.any { it.id == id })
+            } finally { timer.reset() }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-mdpi")
+    fun compactIslandsAndQuickActions() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ThemeLabTheme {
+                Column(Modifier.fillMaxSize().background(LocalLab.current.sheet).testTag("styles").padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    app.themelab.launcher.island.IslandTheme.entries.forEach { style ->
+                        IslandStylePreview(IslandSettings(islandTheme = style, glassyIsland = style.name == "GLASS"))
+                    }
+                    NativeWidget("controls", Modifier.height(100.dp))
+                    NativeWidget("session", Modifier.height(100.dp))
+                }
+            }
+        }
+        home.pass(800)
+        shot("island-styles", "styles")
+    }
+
+    @Test
+    fun backgroundChangesDoNotStealAnExpandedCard() {
+        val music = IslandActivity("test:music", IslandKind.MEDIA, Glyph.NOTE, "Album")
+        val call = IslandActivity("test:call", IslandKind.CALL, Glyph.PHONE, "Incoming", autoExpand = true)
+        val s = IslandSettings(enabled = true)
+        val layout = IslandGeometry.layout(null, 1080, 3f, s)
+        fun focused() = IslandPresenter.present(IslandHub.ui.value, s, layout, 360f, true).focused?.id
+        rule.runOnUiThread {
+            try {
+                IslandHub.post(music)
+                IslandHub.expand(music)
+                IslandHub.post(call)
+                assertEquals(music.id, focused())
+                IslandHub.post(SystemEvents.ringer(1, 0)!!)
+                assertEquals(IslandMode.EXPANDED, IslandHub.ui.value.mode)
+                assertEquals(music.id, focused())
+                IslandHub.remove(call.id)
+                assertEquals(music.id, focused())
+            } finally {
+                IslandHub.remove(music.id)
+                IslandHub.remove(call.id)
+                IslandHub.remove(SystemEvents.RINGER_ID)
+                IslandHub.setMode(IslandMode.COLLAPSED)
+            }
+        }
+    }
+
+    @Test
+    fun animatedWallpaperRoundTripsWithoutFlattening() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        // A three-pixel, two-frame test GIF.
+        val data = "data:image/gif;base64,R0lGODlhAwADAPAAAP8AAAAAACH5BAAUAAAAIf8LTkVUU0NBUEUyLjADAQAAACwAAAAAAwADAAACA4R/BQAh+QQAKAAAACwAAAAAAwADAIAAAP8AAAACA4R/BQA7"
+        val id = WallpaperFiles.embedded(context, data)
+        val drawable = WallpaperFiles.load(context, Lab.themes, id)
+        org.junit.Assert.assertTrue(drawable is android.graphics.drawable.AnimatedImageDrawable)
+        assertEquals(data, WallpaperFiles.dataUrl(context, id))
+        assertEquals(null, WallpaperFiles.dataUrl(context, "../home.txt"))
+        assertEquals(null, WallpaperFiles.load(context, Lab.themes, "../other-file"))
+    }
+
+    @Test
+    fun islandFinishesAndBrightness() {
+        val settings = IslandSettings(enabled = true, glassyIsland = true)
+        val layout = IslandGeometry.layout(CutoutRect(507, 34, 573, 100), 1079, 2.625f, settings, exact = true)
+        val buds = app.themelab.launcher.island.DeviceLogic.status(SystemEvents.Link.BLUETOOTH, "Pixel Buds", 80, 0)
+        val split = IslandUiState(listOf(buds, SystemEvents.torch(3, 5)))
+        val calls = IslandCallbacks({}, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }, { _, _ -> })
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            Column(Modifier.fillMaxSize().background(HomeRobot.WALLPAPER).testTag("finishes").padding(top = 24.dp), Arrangement.spacedBy(24.dp), Alignment.CenterHorizontally) {
+                listOf(split, split.copy(mode = IslandMode.EXPANDED), split.copy(mode = IslandMode.EXPANDED, focus = 1),
+                    IslandUiState(listOfNotNull(SystemEvents.ringer(2, 0))), IslandUiState(listOf(SystemEvents.mode(SystemEvents.Mode.AIRPLANE, true)))
+                ).forEach { state ->
+                    val p = IslandPresenter.present(state, settings, layout, 411f, true)
+                    Box(Modifier.width(p.widthDp.dp).height(p.heightDp.dp)) { IslandOverlay(p, settings, layout, false, ThemeIsland(), calls) }
+                }
+            }
+        }
+        home.pass(800)
+        shot("phase2-glass", "finishes")
     }
 
     /** The size of the emulator in CI, and with larger text: the tightest case there is. */

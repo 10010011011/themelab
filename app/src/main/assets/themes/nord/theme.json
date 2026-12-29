@@ -1,0 +1,22 @@
+{
+  "schema": 1, "id": "nord", "name": "Nord", "author": "ThemeLab",
+  "about": "Cool blues, generous corners and a calm, roomy layout.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#77B2FF", "onAccent": "#04182F",
+    "sheet": "#F5081220", "card": "#CC12283C", "cardHigh": "#C8234A69",
+    "text": "#FFEDF5FF", "textDim": "#FFB9CFE6",
+    "homeText": "#FFEDF5FF", "dock": "#554C7A99", "folder": "#88D6ECFF", "scrim": "#7A0A1B2E"
+  },
+  "shapes": { "card": 30, "chip": 26, "menu": 30, "folder": 24, "dock": 34, "widget": 30 },
+  "icons": { "shape": "rounded", "look": "glass", "fg": "#0B2036", "bg": "#D5E9FF" },
+  "type": { "clockWeight": 480 },
+  "home": {
+    "cols": 4, "rows": 6,
+    "items": [
+      { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+      { "kind": "widget", "ref": "music", "col": 0, "row": 2, "w": 4, "h": 1 },
+      { "kind": "widget", "ref": "brief", "col": 0, "row": 3, "w": 4, "h": 1 }
+    ]
+  }
+}

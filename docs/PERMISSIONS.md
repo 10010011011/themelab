@@ -10,7 +10,7 @@ The list lives in `system/Permissions.kt` (`Perm`). The Permissions screen is dr
 | Notification access | System settings | Music, timers, calls, messages on the island; dots on icons; holding back notifications of paused apps | Those are missing; the music widget says so |
 | Accessibility service | System settings | Drawing the island; locking on double tap; closing paused apps opened from elsewhere; a tap beside recent apps goes home | No island; a pause only holds inside ThemeLab |
 | Run in the background | Android's question | Keeps battery saving from stopping the island | The island may vanish after a while |
-| Nearby devices (`BLUETOOTH_CONNECT`) | Question in the app | Name and battery of Bluetooth devices | The island only says that one connected |
+| Nearby devices (`BLUETOOTH_CONNECT`) | Question in the app | Name and battery of Bluetooth devices | The island still shows connected audio outputs, without a battery reading |
 | Calendar (`READ_CALENDAR`) | Question in the app | Next event under the clock, calendar widget, count-down | The calendar widget offers to turn it on |
 | Phone calls (`ANSWER_PHONE_CALLS`) | Question in the app | Answering when the phone app's notification has no working button | The notification's own buttons are used |
 | Usage access | System settings | Today's screen time in the long-press menu | It is not shown |
@@ -23,6 +23,8 @@ A runtime permission that was refused twice is not asked for again by Android. T
 **What the accessibility service reads.** Android grants "read the screen" to the whole service, so the system says it can. ThemeLab looks at which app is in front, and reads a layout only when that is the system's recent apps app, to find where no card or button is (`island/RecentsDismiss.kt`). The switch is under Dynamic Island.
 
 ## Given at install
+
+`BIND_WALLPAPER` protects the optional wallpaper service so only Android can bind it. ThemeLab does not request that permission for itself. To use a gradient beyond the launcher, select one in Theme and icons and confirm it in the Android live wallpaper preview. No command silently changes the lock screen.
 
 | Permission | Why |
 |---|---|
@@ -38,7 +40,7 @@ A runtime permission that was refused twice is not asked for again by Android. T
 - `INTERNET`. ThemeLab reads notifications. Without this permission it cannot send them anywhere. CI checks the finished APK for it. A weather widget comes from a weather app.
 - Camera. The flashlight and the camera dot do not need it.
 - Microphone. The dot comes from Android's list of recordings, which has no app names in it.
-- Files. Backup and restore use Android's own file picker.
+- Files. Backup, restore, wallpapers, and Studio import and export use Android's picker. A Studio export includes a copy of the selected custom image if there is one. No other private file is exported.
 - Exact alarms. A pause that ends a few minutes late does no harm.
 
 ## Rules for new features

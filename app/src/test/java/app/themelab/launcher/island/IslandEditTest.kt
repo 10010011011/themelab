@@ -9,7 +9,8 @@ class IslandEditTest {
     private val d = 2.75f
     private val screenW = 1080 / d
     private val now = 1_000_000L
-    private val on = IslandSettings(enabled = true)
+    // Short pill: the width tests here are about contents and the width the person set.
+    private val on = IslandSettings(enabled = true, wideLive = false)
     private val hole = CutoutRect(505, 30, 575, 100)
     private val lay = IslandGeometry.layout(hole, 1080, d, on)
 

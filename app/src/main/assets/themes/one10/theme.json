@@ -1,0 +1,18 @@
+{
+  "schema": 1, "id": "one10", "name": "One UI 10", "author": "ThemeLab",
+  "about": "Preview concept with floating surfaces and soft, light-catching edges.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#86DFFF", "onAccent": "#042A40", "sheet": "#EB07111E",
+    "card": "#D016344C", "cardHigh": "#CC255571", "textDim": "#B5D6E7",
+    "dock": "#58315883", "folder": "#80D2F7FF", "scrim": "#79011630"
+  },
+  "shapes": { "card": 32, "chip": 24, "menu": 32, "folder": 24, "dock": 60, "widget": 32 },
+  "icons": { "shape": "rounded", "look": "glass", "fg": "#103853", "bg": "#BDF3FF" },
+  "type": { "clockWeight": 680 },
+  "home": { "cols": 4, "rows": 6, "items": [
+    { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+    { "kind": "widget", "ref": "brief", "col": 0, "row": 2, "w": 4, "h": 1 },
+    { "kind": "widget", "ref": "music", "col": 0, "row": 5, "w": 4, "h": 1 }
+  ] }
+}

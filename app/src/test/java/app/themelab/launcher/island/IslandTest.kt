@@ -11,7 +11,8 @@ class IslandTest {
     private val screenW = 1080 / d
     private val card = screenW - 22f
     private val now = 1_000_000L
-    private val on = IslandSettings(enabled = true)
+    // Short pill: these tests are about how the pill fits its contents. The long one has its own test.
+    private val on = IslandSettings(enabled = true, wideLive = false)
     private val hole = CutoutRect(505, 30, 575, 100)
     private val lay = IslandGeometry.layout(hole, 1080, d, on)
 
@@ -169,8 +170,11 @@ class IslandTest {
         assertEquals(lay.gapDp + 96f, present(timer).widthDp, 0.01f)
         val two = IslandUiState(listOf(act("t", IslandKind.TIMER, 1, "1:00"), act("m", IslandKind.MEDIA, 2)))
         val p2 = present(two)
-        // Timer: 7.5 + 22 + 5 + 4 x 7.2 = 63.3 dp. Music: 7.5 + 22 + 5 + 20 = 54.5 dp.
-        assertEquals(lay.gapDp + 2 * 63.3f, p2.widthDp, 0.01f)
+        // The camera stays in the timer pill. Music is a separate circle on its right.
+        assertEquals(lay.gapDp + 2 * 40.8f + 37f + IslandPresenter.BUBBLE_GAP, p2.widthDp, 0.01f)
+        assertEquals(21f, p2.centerShiftDp, 0.01f)
+        assertEquals("t", p2.compactAt(p2.widthDp - 46f)?.id)
+        assertEquals("m", p2.compactAt(p2.widthDp - 18f)?.id)
         assertEquals("t", p2.compact.left?.id)
         assertEquals("m", p2.compact.right?.id)
 

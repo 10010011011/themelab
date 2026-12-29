@@ -2,6 +2,7 @@ package app.themelab.launcher.ui
 
 import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,20 +15,26 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import app.themelab.launcher.Lab
+import app.themelab.launcher.theme.ThemeIsland
 import app.themelab.launcher.island.Glyph
+import app.themelab.launcher.island.DeviceLogic
+import app.themelab.launcher.island.SystemEvents
 import app.themelab.launcher.island.IslandAction
 import app.themelab.launcher.island.IslandActivity
 import app.themelab.launcher.island.IslandCallbacks
@@ -42,14 +49,40 @@ import app.themelab.launcher.island.IslandUiState
 import app.themelab.launcher.island.MediaSpec
 import kotlin.math.roundToInt
 
+/** An isolated sample, usable before notification or accessibility access is enabled. */
+@Composable
+fun IslandStylePreview(s: IslandSettings) {
+    val t = LocalLab.current
+    var split by remember { mutableStateOf(true) }
+    val music = remember {
+        IslandActivity("style:music", IslandKind.MEDIA, Glyph.NOTE, "Sample", media = MediaSpec(true, 0, 0, 1f, SystemClock.elapsedRealtime()))
+    }
+    val device = remember { DeviceLogic.status(SystemEvents.Link.BLUETOOTH, "Buds", 82, 0L) }
+    val sample = s.copy(showMedia = true, keepDevices = true, offsetX = 0, offsetY = 0, anchor = app.themelab.launcher.island.AnchorMode.AUTO)
+    val state = IslandUiState(if (split) listOf(music, device) else listOf(music))
+    val quiet = remember { IslandCallbacks({}, {}, {}, { _, _ -> }, {}, {}, { _, _ -> }, { _, _ -> }) }
+    val density = LocalDensity.current.density
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(t.widgetShape).background(Brush.linearGradient(listOf(t.accent, t.cardHigh, t.folder))),
+        contentAlignment = Alignment.Center,
+    ) {
+        val layout = IslandGeometry.layout(null, (maxWidth.value * density).roundToInt(), density, sample).copy(gapDp = 30f + s.gap * 2)
+        val p = IslandPresenter.present(state, sample, layout, maxWidth.value, true)
+        Box(Modifier.fillMaxWidth().padding(vertical = 22.dp).height(p.heightDp.dp)) {
+            IslandOverlay(p, sample, layout, false, ThemeIsland(radius = s.islandTheme.radius), quiet)
+        }
+        Box(Modifier.matchParentSize().clickable(onClickLabel = "Toggle second preview activity") { split = !split })
+    }
+}
+
 /** How big the island is when it is open, with the real card as a preview. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CardSize(s: IslandSettings, change: ((IslandSettings) -> IslandSettings) -> Unit) {
-    val screen = LocalConfiguration.current.screenWidthDp
+    val screen = (LocalWindowInfo.current.containerSize.width / LocalDensity.current.density).roundToInt().coerceAtLeast(1)
     val automatic = IslandGeometry.expandedWidthDp(screen.toFloat(), s.scale).roundToInt()
     val width = if (s.cardW > 0) s.cardW.coerceAtMost(screen - 8) else automatic
-    val radius = if (s.cardRadius > 0) s.cardRadius else Lab.theme().island.radius
+    val radius = if (s.cardRadius > 0) s.cardRadius else s.islandTheme.radius
 
     CardPreview(s, screen)
     Heading("Ready-made sizes")
@@ -114,7 +147,7 @@ private fun CardPreview(s: IslandSettings, screenDp: Int) {
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Box(Modifier.requiredWidth(screenDp.dp).height(p.heightDp.dp).background(Color.Transparent)) {
-                    IslandOverlay(p, s, layout, false, Lab.theme().island, quiet)
+                    IslandOverlay(p, s, layout, false, ThemeIsland(radius = s.islandTheme.radius), quiet)
                 }
             }
             // The preview is a picture: a finger on it scrolls the page like anywhere else.

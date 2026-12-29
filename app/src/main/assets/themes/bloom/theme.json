@@ -1,0 +1,21 @@
+{
+  "schema": 1, "id": "bloom", "name": "Bloom", "author": "ThemeLab",
+  "about": "Warm apricot surfaces, soft glass icons and a roomy clock.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#FF9A6B", "onAccent": "#33110A",
+    "sheet": "#F91B100C", "card": "#FF2C1F19", "cardHigh": "#FF44322A",
+    "text": "#FFF7EFE8", "textDim": "#FFD6C1B2",
+    "homeText": "#FFF7EFE8", "dock": "#5C1A0E08", "folder": "#88FFDCC2", "scrim": "#80301B12"
+  },
+  "shapes": { "card": 28, "chip": 28, "menu": 28, "folder": 22, "dock": 34, "widget": 28 },
+  "icons": { "shape": "squircle", "look": "glass", "fg": "#3A1C0E", "bg": "#FFE3CC" },
+  "type": { "clockWeight": 620 },
+  "home": {
+    "cols": 4, "rows": 6,
+    "items": [
+      { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+      { "kind": "widget", "ref": "brief", "col": 0, "row": 3, "w": 4, "h": 1 }
+    ]
+  }
+}

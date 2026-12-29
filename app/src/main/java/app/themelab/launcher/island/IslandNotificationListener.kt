@@ -196,6 +196,7 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
         super.onListenerConnected()
         IslandHub.setListenerConnected(true)
         IslandHub.addHandler(this)
+        onInterruptionFilterChanged(currentInterruptionFilter)
         media = MediaSource(this, ComponentName(this, IslandNotificationListener::class.java)).also { it.start() }
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         val ranking = runCatching { currentRanking }.getOrNull()
@@ -216,6 +217,7 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
     }
 
     private fun stopSources() {
+        IslandHub.remove(SystemEvents.MODE_PREFIX + SystemEvents.Mode.SILENCE.name)
         pauses?.cancel()
         pauses = null
         badges.clear()
@@ -242,7 +244,10 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
 
     /** Do Not Disturb was switched on or off, by hand or by a schedule. */
     override fun onInterruptionFilterChanged(interruptionFilter: Int) {
-        IslandHub.post(SystemEvents.mode(SystemEvents.Mode.SILENCE, interruptionFilter != INTERRUPTION_FILTER_ALL))
+        val mode = SystemEvents.Mode.SILENCE
+        if (interruptionFilter == INTERRUPTION_FILTER_ALL || interruptionFilter == INTERRUPTION_FILTER_UNKNOWN) {
+            IslandHub.remove(SystemEvents.MODE_PREFIX + mode.name)
+        } else IslandHub.post(SystemEvents.mode(mode, true))
     }
 
     private fun publishDots() = IslandHub.setDots(badges.values.groupingBy { it }.eachCount())

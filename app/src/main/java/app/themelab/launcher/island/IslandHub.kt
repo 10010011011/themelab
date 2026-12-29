@@ -99,8 +99,8 @@ object IslandHub {
     }
 
     /** The activities that the settings let through, in the order they are shown. Every count and position goes by these. */
-    private fun shown(all: List<IslandActivity>): List<IslandActivity> =
-        IslandStack.ordered(all.filter { IslandStack.allowed(it, settingsFlow.value) })
+    private fun shown(all: List<IslandActivity>, settings: IslandSettings = settingsFlow.value): List<IslandActivity> =
+        IslandStack.ordered(all.filter { IslandStack.allowed(it, settings) })
 
     /** Opens or closes the island editor. It closes itself after a few minutes, so it can never hold the screen. */
     fun setEditing(on: Boolean) {
@@ -116,9 +116,18 @@ object IslandHub {
     }
 
     fun updateSettings(transform: (IslandSettings) -> IslandSettings) {
-        val next = transform(settingsFlow.value)
-        if (next == settingsFlow.value) return
+        val previous = settingsFlow.value
+        val next = transform(previous)
+        if (next == previous) return
         settingsFlow.value = next
+        uiFlow.update { s ->
+            if (s.mode != IslandMode.EXPANDED) return@update s
+            val after = shown(s.activities, next)
+            s.copy(
+                focus = IslandStack.keepFocus(shown(s.activities, previous), after, s.focus),
+                mode = if (after.isEmpty()) IslandMode.COLLAPSED else s.mode,
+            )
+        }
         if (!next.showIndicator) indicatorClear()
         val f = file ?: return
         val text = IslandSettingsCodec.encode(next)
@@ -139,7 +148,11 @@ object IslandHub {
             var focus = s.focus
             // A call always brings a hidden island back.
             if (posted.kind == IslandKind.CALL && mode == IslandMode.HIDDEN) mode = IslandMode.COLLAPSED
-            if (posted.autoExpand && isNew && posted.transientMs == 0L) {
+            if (mode == IslandMode.EXPANDED) {
+                val after = shown(all)
+                focus = IslandStack.keepFocus(shown(s.activities), after, s.focus)
+                if (after.isEmpty()) mode = IslandMode.COLLAPSED
+            } else if (posted.autoExpand && isNew && posted.transientMs == 0L && IslandStack.allowed(posted, settingsFlow.value)) {
                 mode = IslandMode.EXPANDED
                 focus = shown(all).indexOfFirst { it.id == posted.id }.coerceAtLeast(0)
             }
@@ -154,15 +167,21 @@ object IslandHub {
         }
     }
 
+    /** A short pop-up, kept for the duration the person chose instead of a fixed one. */
+    fun alert(activity: IslandActivity) = post(
+        if (activity.transientMs > 0L) activity.copy(transientMs = settingsFlow.value.alertMs.toLong()) else activity,
+    )
+
     fun remove(id: String) = onMain {
         expiry.remove(id)?.let { main.removeCallbacks(it) }
         uiFlow.update { s ->
             val rest = s.activities.filter { it.id != id }
-            val count = shown(rest).size
+            val after = shown(rest)
             s.copy(
                 activities = rest,
-                focus = IslandStack.clampFocus(s.focus, count),
-                mode = if (count == 0 && s.mode == IslandMode.EXPANDED) IslandMode.COLLAPSED else s.mode,
+                focus = if (s.mode == IslandMode.EXPANDED) IslandStack.keepFocus(shown(s.activities), after, s.focus)
+                    else IslandStack.clampFocus(s.focus, after.size),
+                mode = if (after.isEmpty() && s.mode == IslandMode.EXPANDED) IslandMode.COLLAPSED else s.mode,
             )
         }
     }
@@ -218,7 +237,7 @@ object IslandHub {
     }
 
     fun setMode(mode: IslandMode) {
-        uiFlow.update { it.copy(mode = mode) }
+        uiFlow.update { it.copy(mode = mode, focus = if (mode == IslandMode.EXPANDED) it.focus else 0) }
     }
 
     fun cycle(delta: Int) {

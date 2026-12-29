@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_wallpaper_label">ThemeLab Gradients</string>
+    <string name="live_wallpaper_desc">Slow drifting gradients with your accent colour. Drawn on the phone, no network.</string>
+</resources>

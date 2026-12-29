@@ -30,14 +30,20 @@ class ThemeRepository(context: Context) {
     fun load() {
         val found = ArrayList<ThemeSpec>()
         val problems = ArrayList<String>()
-        for (name in runCatching { app.assets.list(ROOT) }.getOrNull().orEmpty()) {
-            val text = runCatching { app.assets.open("$ROOT/$name/theme.json").bufferedReader().use { it.readText() } }.getOrNull() ?: continue
+        // Some asset managers list files but not nested directories. Probe the bundled IDs as well.
+        val bundled = ThemeSpec.baseIds.drop(1)
+        val folders = runCatching { app.assets.list(ROOT) }.getOrNull().orEmpty()
+        for (name in (bundled + folders).distinct()) {
+            val text = runCatching { app.assets.open("$ROOT/$name/theme.json").bufferedReader().use { it.readText() } }
+                .onFailure { if (name in bundled) problems += "$name: ${it.message}" }.getOrNull() ?: continue
             val parsed = ThemeJson.parse(text, "$ROOT/$name")
             problems += parsed.problems.map { "$name: $it" }
             parsed.spec?.let { spec -> if (found.none { it.id == spec.id }) found += spec else problems += "$name: the id ${spec.id} is taken" }
         }
         problems.forEach { Log.w("ThemeLabThemes", it) }
-        listFlow.value = listOf(ThemeSpec.STOCK) + found.sortedBy { it.name.lowercase() }
+        listFlow.value = listOf(ThemeSpec.STOCK) + found.sortedWith(compareBy<ThemeSpec> {
+            ThemeSpec.baseIds.indexOf(it.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE
+        }.thenBy { it.name.lowercase() })
         problemFlow.value = problems
     }
 

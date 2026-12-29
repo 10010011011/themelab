@@ -1,0 +1,3 @@
+# Compile ThemeLab's own code ahead of time, so the first swipes after an install are not interpreted.
+HSPLapp/themelab/launcher/**->**(**)**
+Lapp/themelab/launcher/**;

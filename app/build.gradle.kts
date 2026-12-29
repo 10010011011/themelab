@@ -22,7 +22,7 @@ configure<ApplicationExtension> {
         targetSdk = 36
         // Minutes since 2026 began: a newer build always installs over an older one, whether GitHub or your computer made it.
         versionCode = ((System.currentTimeMillis() - 1_767_225_600_000L) / 60_000L).toInt()
-        versionName = "0.3.0"
+        versionName = "0.4.1"
     }
 
     // Every build is signed with the same key, so any ThemeLab APK installs over any other.
@@ -120,6 +120,8 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    // Lets an APK installed by hand use src/main/baseline-prof.txt.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     testImplementation(libs.junit)
     testImplementation(libs.json)

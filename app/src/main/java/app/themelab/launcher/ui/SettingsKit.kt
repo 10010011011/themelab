@@ -73,12 +73,14 @@ fun LabPage(
         Modifier.fillMaxSize().background(t.sheet).pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 40.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = if (t.oneUi) 76.dp else 40.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
                 RoundButton(UiIcons.Back, "Back", onBack)
                 Spacer(Modifier.width(12.dp))
             }
-            LabText(title, Modifier.weight(1f).semantics { heading() }, size = 30, weight = FontWeight.Bold, lines = 1)
+            LabText(title, Modifier.weight(1f).semantics { heading() }, size = if (t.expressive) 33 else 28,
+                weight = if (t.glass) FontWeight.SemiBold else FontWeight.Bold, lines = 2,
+                align = if (t.oneUi) TextAlign.Center else null)
             LabButton("Done", filled = true, onClick = onDone)
         }
         val body = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp)
@@ -105,7 +107,7 @@ fun LabButton(label: String, filled: Boolean = false, modifier: Modifier = Modif
     val corner by animateDpAsState(if (pressed) 8.dp else t.chipRadius, spring(dampingRatio = 0.6f, stiffness = 900f), label = "buttonShape")
     LabText(
         label,
-        modifier.clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(if (filled) t.accent else t.cardHigh)
+        modifier.then(t.surface(RoundedCornerShape(corner.coerceAtLeast(0.dp)), if (filled) t.accent else t.cardHigh))
             .clickable(interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
         color = if (filled) t.onAccent else t.text, weight = FontWeight.Medium, align = TextAlign.Center, lines = 1,
@@ -198,12 +200,20 @@ fun <T> ChoiceRow(title: String?, options: List<Pair<String, T>>, selected: T, a
         FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             options.forEach { (label, value) ->
                 val on = value == selected
-                val corner by animateDpAsState(if (on) 20.dp else 9.dp, spring(dampingRatio = 0.55f, stiffness = 700f), label = "choiceShape")
+                val source = remember { MutableInteractionSource() }
+                val pressed by source.collectIsPressedAsState()
+                val corner by animateDpAsState(when {
+                    pressed && t.expressive -> 5.dp
+                    on || t.glass -> 22.dp
+                    else -> 9.dp
+                }, Motion.spatialFast(), label = "choiceShape")
+                val pad by animateDpAsState(if (t.expressive && (on || pressed)) 20.dp else 14.dp, Motion.spatialFast(), label = "choiceWidth")
                 LabText(
                     label,
-                    Modifier.clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(if (on) t.accent else t.cardHigh)
-                        .clickable(role = Role.RadioButton) { onSelect(value) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    color = if (on) t.onAccent else t.text, lines = 1,
+                    t.surface(RoundedCornerShape(corner.coerceAtLeast(0.dp)), if (on) t.accent else t.cardHigh)
+                        .clickable(source, indication = androidx.compose.material3.ripple(), role = Role.RadioButton) { onSelect(value) }
+                        .padding(horizontal = pad, vertical = 10.dp),
+                    weight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) t.onAccent else t.text, lines = 1,
                 )
             }
         }

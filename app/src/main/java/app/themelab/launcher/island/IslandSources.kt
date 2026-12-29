@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 /** Charging and low-battery alerts. The state present at start is recorded silently, so nothing alerts on start. */
 class BatterySource(private val context: Context) {
     private var lastPlugged: Boolean? = null
+    private var lastCharge = -1
     private var lowAlerted = false
 
     private val receiver = object : BroadcastReceiver() {
@@ -29,6 +30,9 @@ class BatterySource(private val context: Context) {
 
     fun stop() {
         runCatching { context.unregisterReceiver(receiver) }
+        IslandHub.remove(SystemEvents.CHARGING_ID)
+        lastPlugged = null
+        lastCharge = -1
     }
 
     private fun handle(i: Intent) {
@@ -38,21 +42,20 @@ class BatterySource(private val context: Context) {
         val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
         val previous = lastPlugged
         lastPlugged = plugged
+        if (plugged && (previous != true || lastCharge != pct)) IslandHub.post(SystemEvents.charging(pct))
+        lastCharge = pct
         if (previous == null) return
         if (plugged != previous) {
             if (plugged) {
-                IslandHub.post(
-                    IslandActivity(
-                        id = "battery", kind = IslandKind.CHARGING, glyph = Glyph.BOLT,
-                        title = "Charging", subtitle = "$pct%", compactText = "$pct%", transientMs = 3500L,
-                    ),
-                )
+                IslandHub.remove("battery-low")
+                if (!IslandHub.settings.value.keepCharging) IslandHub.alert(SystemEvents.charging(pct).copy(id = "battery", transientMs = 3500L))
             } else {
                 IslandHub.remove("battery")
+                IslandHub.remove(SystemEvents.CHARGING_ID)
             }
         } else if (!plugged && pct <= 15 && !lowAlerted) {
             lowAlerted = true
-            IslandHub.post(
+            IslandHub.alert(
                 IslandActivity(
                     id = "battery-low", kind = IslandKind.CHARGING, glyph = Glyph.BOLT,
                     title = "Battery low", subtitle = "$pct% left", compactText = "$pct%", transientMs = 5000L,
@@ -66,24 +69,19 @@ class BatterySource(private val context: Context) {
 
 /** Silent, vibrate and ringer changes. */
 class RingerSource(private val context: Context) {
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private var previous: Int? = null
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
-            val am = context.getSystemService(AudioManager::class.java) ?: return
-            val (title, subtitle) = when (am.ringerMode) {
-                AudioManager.RINGER_MODE_SILENT -> "Silent" to "Ringer off"
-                AudioManager.RINGER_MODE_VIBRATE -> "Vibrate" to "Ringer off"
-                else -> "Ringer" to "Sound on"
-            }
-            IslandHub.post(
-                IslandActivity(
-                    id = "ringer", kind = IslandKind.SYSTEM, glyph = Glyph.BELL,
-                    title = title, subtitle = subtitle, transientMs = 2200L,
-                ),
-            )
+            val mode = audio?.ringerMode ?: return
+            val event = SystemEvents.ringer(previous, mode)
+            previous = mode
+            if (!isInitialStickyBroadcast && event != null && IslandHub.settings.value.showRinger) IslandHub.alert(event)
         }
     }
 
     fun start() {
+        previous = audio?.ringerMode
         ContextCompat.registerReceiver(
             context, receiver, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED,
         )

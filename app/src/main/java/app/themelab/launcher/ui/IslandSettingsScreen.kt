@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +39,8 @@ import app.themelab.launcher.island.ClockDumps
 import app.themelab.launcher.island.IslandHub
 import app.themelab.launcher.island.IslandSamples
 import app.themelab.launcher.island.IslandSettings
+import app.themelab.launcher.island.IslandTheme
+import app.themelab.launcher.island.Side
 import app.themelab.launcher.system.Perm
 import app.themelab.launcher.system.ShizukuBridge
 import app.themelab.launcher.system.ShizukuCommands
@@ -85,7 +88,7 @@ private fun Main(
     Group {
         SwitchRow("Show the island", s.enabled) { v -> change { it.copy(enabled = v) } }
         StatusRow(
-            "Accessibility service", "Draws the island above the status bar. It cannot read your screen.",
+            "Accessibility service", "Draws the island and supports optional Recents gestures.",
             good = Perm.ACCESSIBILITY in given, state = if (Perm.ACCESSIBILITY in given) "On" else "Off",
             action = if (Perm.ACCESSIBILITY in given) null else "Turn on", onAction = onPermissions,
         )
@@ -95,6 +98,21 @@ private fun Main(
             action = if (Perm.NOTIFICATIONS in given) null else "Turn on", onAction = onPermissions,
         )
     }
+    Heading("Island style")
+    IslandStylePreview(s)
+    Group {
+        ChoiceRow(null, IslandTheme.entries.map { it.label to it }, s.islandTheme) { style ->
+            change { it.copy(islandTheme = style, glassyIsland = style == IslandTheme.GLASS, islandAccent = 0) }
+        }
+        AccentPicker("Island accent", s.islandAccent, "Default") { color -> change { it.copy(islandAccent = color) } }
+        SwitchRow("Glass finish", s.glassyIsland, "A translucent surface with a light rim. Off during calibration.") { v -> change { it.copy(glassyIsland = v) } }
+        SwitchRow("Album art in the pill", s.mediaArt, "Use a music note instead when switched off.") { v -> change { it.copy(mediaArt = v) } }
+        ChoiceRow("Second activity", listOf("Auto" to Side.AUTO, "Left" to Side.LEFT, "Right" to Side.RIGHT), s.bubbleSide,
+            "The bubble avoids your camera when a side has too little space.") { v -> change { it.copy(bubbleSide = v) } }
+        StepRow("Alert duration", "${s.alertMs / 1000f} s",
+            { change { it.copy(alertMs = (it.alertMs - 250).coerceAtLeast(1500)) } },
+            { change { it.copy(alertMs = (it.alertMs + 250).coerceAtMost(8000)) } })
+    }
     Group {
         NavRow("What it shows", "Music, calls, timers, calendar, privacy dots", UiIcons.Island) { onPage(IslandPage.SHOWS) }
         NavRow("App rules", "Priority, silent or never, for each app", UiIcons.Apps) { onPage(IslandPage.APPS) }
@@ -103,11 +121,21 @@ private fun Main(
         NavRow("Something missing?", "What was shown or skipped, and why", UiIcons.Info) { onPage(IslandPage.HELP) }
     }
     Group {
+        SwitchRow("Long pill for live activities", s.wideLive, "Music, timers, calls and alerts. Turn off if it hides status icons.") { v ->
+            change { it.copy(wideLive = v) }
+        }
         SwitchRow("Keep a pill when nothing is on", s.idlePill) { v -> change { it.copy(idlePill = v) } }
         SwitchRow("Date and battery on it", s.idleInfo, enabled = s.idlePill) { v -> change { it.copy(idleInfo = v) } }
         SwitchRow("Hide in full-screen apps", s.hideFullscreen, "Games and videos that hide the status bar.") { v -> change { it.copy(hideFullscreen = v) } }
         SwitchRow("Haptics", s.haptics) { v -> change { it.copy(haptics = v) } }
+        SwitchRow("Tap beside recent apps to go home", s.recentsTapHome,
+            "Checks the layout of supported system launchers for empty space. Requires ThemeLab as home and accessibility access.") { v ->
+            change { it.copy(recentsTapHome = v) }
+        }
     }
+    Heading("Focus timer")
+    NativeWidget("session", Modifier.fillMaxWidth().height(98.dp))
+    Note("Tap the duration to change it before you start. Add Focus timer from Widgets to control it from home.")
     Heading("Try it")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Message" to "message", "Call" to "call", "Timer" to "timer", "Navigation" to "navigation").forEach { (label, id) ->
@@ -150,9 +178,13 @@ private fun Shows(s: IslandSettings, given: Set<Perm>, change: ((IslandSettings)
             "Connections", s.showConnections,
             if (Perm.NEARBY in given) "Wi-Fi, headphones and Bluetooth, with name and battery." else "Wi-Fi, headphones and Bluetooth. Allow Nearby devices to see names and battery.",
         ) { v -> change { it.copy(showConnections = v) } }
+        SwitchRow("Keep connected devices", s.keepDevices, "Show earbuds and headphones until disconnected, with battery when available.") { v -> change { it.copy(keepDevices = v) } }
+        SwitchRow("Keep charging status", s.keepCharging, "Show the changing battery level while plugged in.") { v -> change { it.copy(keepCharging = v) } }
+        SwitchRow("Unlock indicator", s.showUnlock) { v -> change { it.copy(showUnlock = v) } }
+        SwitchRow("Ringer alerts", s.showRinger, "Silent, vibrate and ring.") { v -> change { it.copy(showRinger = v) } }
         SwitchRow("Camera and microphone in use", s.showCamera, "A green or orange dot while any app uses them.") { v -> change { it.copy(showCamera = v) } }
-        SwitchRow("Flashlight", s.showTorch) { v -> change { it.copy(showTorch = v) } }
-        SwitchRow("Do Not Disturb, battery saver, aeroplane mode", s.showModes) { v -> change { it.copy(showModes = v) } }
+        SwitchRow("Flashlight", s.showTorch, "Drag to dim on supported Android 13+ phones.") { v -> change { it.copy(showTorch = v) } }
+        SwitchRow("Do Not Disturb, battery saver, aeroplane mode", s.showModes, "Stay on the island until turned off.") { v -> change { it.copy(showModes = v) } }
     }
 }
 

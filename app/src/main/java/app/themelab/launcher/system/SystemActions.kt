@@ -7,6 +7,7 @@ import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
@@ -71,22 +72,41 @@ object SystemActions {
 /** The flashlight. Neither seeing nor switching it needs the camera permission. */
 object Torch {
     private val flow = MutableStateFlow(false)
+    private val strength = MutableStateFlow(1)
+    private val maximum = MutableStateFlow(1)
+    private var defaultLevel = 1
     private val io = Executors.newSingleThreadExecutor()
     private var camera: CameraManager? = null
-    private var id: String? = null
+    @Volatile private var id: String? = null
+    @Volatile private var requested = 0
 
     val on: StateFlow<Boolean> = flow.asStateFlow()
+    val level = strength.asStateFlow()
+    val maxLevel = maximum.asStateFlow()
 
     private val callback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             if (id == null || cameraId == id) {
                 id = cameraId
                 flow.value = enabled
+                if (!enabled) {
+                    requested = 0
+                    strength.value = defaultLevel
+                } else if (Build.VERSION.SDK_INT >= 33 && maximum.value > 1) {
+                    io.execute {
+                        val actual = runCatching { camera?.getTorchStrengthLevel(cameraId) }.getOrNull()
+                        if (flow.value && actual != null) strength.value = actual
+                    }
+                }
             }
         }
 
+        override fun onTorchStrengthLevelChanged(cameraId: String, newStrengthLevel: Int) {
+            if (cameraId == id) strength.value = newStrengthLevel.coerceIn(1, maximum.value)
+        }
+
         override fun onTorchModeUnavailable(cameraId: String) {
-            if (cameraId == id) flow.value = false
+            if (cameraId == id) onTorchModeChanged(cameraId, false)
         }
     }
 
@@ -103,6 +123,12 @@ object Torch {
                         facts.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
                 }
             }.getOrNull()
+            if (Build.VERSION.SDK_INT >= 33) runCatching {
+                val facts = manager.getCameraCharacteristics(id ?: return@runCatching)
+                maximum.value = facts.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL)?.coerceAtLeast(1) ?: 1
+                defaultLevel = facts.get(CameraCharacteristics.FLASH_INFO_STRENGTH_DEFAULT_LEVEL) ?: 1
+                strength.value = defaultLevel
+            }
             runCatching { manager.registerTorchCallback(callback, Handler(Looper.getMainLooper())) }
         }
     }
@@ -112,6 +138,24 @@ object Torch {
 
     fun set(enabled: Boolean): Boolean {
         val c = id ?: return false
+        requested = 0
         return runCatching { camera?.setTorchMode(c, enabled) }.isSuccess
+    }
+
+    /** Skip superseded positions instead of sending every pixel of a drag to the camera service. */
+    fun setLevel(target: Int): Boolean {
+        val c = id ?: return false
+        if (Build.VERSION.SDK_INT < 33 || maximum.value <= 1 || !flow.value) return false
+        val value = target.coerceIn(1, maximum.value)
+        if (requested == value) return true
+        requested = value
+        io.execute {
+            if (requested != value || !flow.value) return@execute
+            runCatching { camera?.turnOnTorchWithStrengthLevel(c, value) }.onFailure {
+                if (it is UnsupportedOperationException) maximum.value = 1
+            }
+            if (requested == value) requested = 0
+        }
+        return true
     }
 }

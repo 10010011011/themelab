@@ -1,0 +1,17 @@
+{
+  "schema": 1, "id": "liquid", "name": "Liquid Glass", "author": "ThemeLab",
+  "about": "Luminous type, polished icons and translucent controls inspired by iOS.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#BFA8FF", "onAccent": "#240C58", "sheet": "#ED131121",
+    "card": "#C22C283C", "cardHigh": "#CC534D6B", "textDim": "#C5BEDA",
+    "dock": "#42E9E1FF", "folder": "#65E2D9FF", "scrim": "#68141122"
+  },
+  "shapes": { "card": 26, "chip": 32, "menu": 32, "folder": 24, "dock": 40, "widget": 26 },
+  "icons": { "shape": "squircle", "look": "glass", "fg": "#271051", "bg": "#E6D8FF" },
+  "type": { "clockWeight": 570 },
+  "home": { "cols": 4, "rows": 6, "items": [
+    { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+    { "kind": "widget", "ref": "music", "col": 0, "row": 2, "w": 4, "h": 1 }
+  ] }
+}

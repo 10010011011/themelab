@@ -2,7 +2,7 @@
 
 An Android home screen (Android 12 and newer) with a Dynamic Island. It replaces the stock launcher and is built to carry whole themes.
 
-Version 0.2.0 finishes phase one: the launcher and the island work as a daily home screen. Phase two adds the theme designs; the format they use is ready (`docs/THEMES.md`).
+Version 0.4.0 includes 12 launcher designs, 6 independent island styles, 5 clock faces, persistent device and system indicators, interactive widgets, image/GIF wallpapers and live gradients. [Setup, Studio file exchange and hardware checks](docs/PHASE-TWO.md).
 
 ## What it does
 
@@ -11,16 +11,16 @@ Version 0.2.0 finishes phase one: the launcher and the island work as a daily ho
 - **Pages.** Empty pages stay until you remove them (or turn on automatic removal). The taskbar can be turned off.
 - **Left page.** Swipe right on page one. Google's feed panel appears only if Google allows it (launchers built into the phone); otherwise ThemeLab's own glance page slides in.
 - **Long press.** App info, pause for today, widgets, and what the app itself offers (Search, New chat, Inbox). A shortcut can be dragged onto the home screen.
-- **Widgets.** Every widget on the phone, with previews, the app's own setup screen, resizing and later changes. ThemeLab's own clock, calendar, music, battery and search widgets follow the theme.
+- **Widgets.** Every widget on the phone, with previews, the app's own setup screen, resizing and later changes. ThemeLab includes clock, calendar, music, battery, daily brief, quick actions, focus timer and search widgets.
 - **Dynamic Island size.** Width, height, corners and padding of the opened island.
 - **Dynamic Island.** Music, calls, timers, navigation, messages with reply, calendar, connections with battery level, camera and microphone dots, flashlight, Do Not Disturb.
 - **The rest of a launcher.** Drawer with search, suggestions and work apps, folders in two sizes, icon shapes, icon packs, notification dots, gestures, hidden apps, backup.
 
-ThemeLab has no internet permission, so nothing it reads can leave the phone. The build fails if a library tries to add it.
+ThemeLab has no internet permission. Studio exports are written only to the document you choose using the Android file picker.
 
 ## Install
 
-1. Releases -> `latest` -> `ThemeLab.apk`. Updates install over the old build and keep your layout.
+1. Download the ThemeLab APK from the Studio header. This build uses the repository's public development signing certificate. Install only a copy from a trusted source.
 2. Open ThemeLab -> Set as home app.
 3. Home settings -> Permissions shows what each permission is for. The home screen works without any.
 
@@ -31,7 +31,7 @@ Switch back any time: Settings -> Apps -> Default apps -> Home app.
 Java 21 and Gradle 9.6.1 (there is no wrapper in the repo):
 
 ```
-gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 ```
 
 The tests also save a picture of every screen in `app/build/shots`, so a change can be looked at without a phone.

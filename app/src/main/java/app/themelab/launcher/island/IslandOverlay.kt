@@ -15,7 +15,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +61,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -68,6 +72,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -86,6 +95,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class IslandCallbacks(
@@ -106,6 +116,7 @@ private val Muted = Color(0xFF8E8E93)
 private data class CardRoom(val side: Dp = IslandCard.SIDE.dp, val extra: Dp = 0.dp)
 
 private val LocalCardRoom = compositionLocalOf { CardRoom() }
+private val LocalIsland = compositionLocalOf { IslandSettings() }
 private val BodyColor = Color(0xFFD1D1D6)
 private val Soft = Color(0x26FFFFFF)
 
@@ -121,7 +132,16 @@ private fun rememberTick(active: Boolean, everyMs: Long): State<Tick> =
         }
     }
 
+private fun IslandSettings.tint(): Color {
+    val color = Color(islandAccent.takeUnless { it == 0 } ?: islandTheme.accent)
+    return lerp(color, Color.White, .2f)
+}
+
+@Composable
 private fun accentOf(a: IslandActivity): Color {
+    val settings = LocalIsland.current
+    if ((settings.islandAccent != 0 || settings.islandTheme != IslandTheme.DEFAULT || a.kind == IslandKind.MEDIA) &&
+        a.kind in listOf(IslandKind.MEDIA, IslandKind.LIVE, IslandKind.MESSAGE, IslandKind.ACTIVE)) return settings.tint()
     if (a.accent != 0) return Color(a.accent)
     return Color(
         when (a.kind) {
@@ -131,6 +151,25 @@ private fun accentOf(a: IslandActivity): Color {
             else -> IslandColors.WHITE
         },
     )
+}
+
+/** Keep the camera edges exact while calibrating. Never blur the controls or sample the screen behind the overlay. */
+private fun Modifier.islandChrome(radius: Dp, fill: Color, accent: Color, glass: Boolean, aurora: Boolean): Modifier {
+    val shape = RoundedCornerShape(radius.coerceAtLeast(0.dp))
+    val base = clip(shape)
+    if (aurora) {
+        val alpha = if (glass) .80f else 1f
+        val wash = Brush.linearGradient(listOf(Color(0xFF182133).copy(alpha), lerp(fill, accent, .13f).copy(alpha), Color(0xFF301F4D).copy(alpha)))
+        val rim = Brush.horizontalGradient(listOf(accent, Color(0x885DADFF), Color(0xFFE2A3FF)))
+        return base.background(wash).border(1.dp, rim, shape)
+    }
+    if (!glass) return base.background(fill)
+    val frost = Brush.verticalGradient(listOf(
+        lerp(fill, accent, .27f).copy(alpha = .82f), lerp(fill, Color.White, .07f).copy(alpha = .88f),
+        lerp(fill, accent, .12f).copy(alpha = .79f),
+    ))
+    val rim = Brush.verticalGradient(listOf(Color.White.copy(alpha = .72f), accent.copy(alpha = .25f), Color.White.copy(alpha = .43f)))
+    return base.background(frost).border(1.dp, rim, shape)
 }
 
 /**
@@ -148,24 +187,39 @@ fun IslandOverlay(
 ) {
     if (p.kind == PresentationKind.NONE) return
     val scale = settings.scale / 100f
-    val morph = spring<Dp>(dampingRatio = 0.78f, stiffness = 380f)
+    val material = settings.islandTheme == IslandTheme.MATERIAL
+    val focusStyle = settings.islandTheme == IslandTheme.FOCUS
+    val oneUi = settings.islandTheme == IslandTheme.ONEUI
+    val aurora = settings.islandTheme == IslandTheme.AURORA && !calibrating && p.kind != PresentationKind.DOT
+    val morph = spring<Dp>(dampingRatio = if (material) .69f else .82f, stiffness = if (material) 485f else 380f)
     val width by animateDpAsState(p.widthDp.dp, morph, label = "islandW")
     val height by animateDpAsState(p.heightDp.dp, morph, label = "islandH")
     val radiusDp = when (p.kind) {
         PresentationKind.DOT -> p.heightDp / 2f
         PresentationKind.EXPANDED, PresentationKind.ALERT -> min((settings.cardRadius.takeIf { it > 0 } ?: look.radius).toFloat(), p.heightDp / 2f)
-        else -> layout.pillHeightDp / 2f
+        else -> layout.pillHeightDp * when {
+            calibrating -> .50f
+            focusStyle -> .24f
+            material -> .36f
+            oneUi -> .42f
+            else -> .50f
+        }
     }
     val radius by animateDpAsState(radiusDp.dp, morph, label = "islandR")
     val latest by rememberUpdatedState(p)
     val fill = when {
         p.kind == PresentationKind.DOT -> Color.Transparent
         calibrating -> Color(0xFFD6D6D6)
+        material -> lerp(Color.Black, settings.tint(), .15f)
+        oneUi -> lerp(Color(0xFF15121D), settings.tint(), .09f)
+        focusStyle -> Color(0xFF0C0C0D)
         else -> Color(look.fill)
     }
+    val glass = settings.glassyIsland && !calibrating && p.kind != PresentationKind.DOT
+    val accent = settings.tint()
 
     val appear = remember { Animatable(0f) }
-    val contentKey = Triple(p.kind, p.focused?.id, p.alert?.id)
+    val contentKey = Triple(p.kind, p.focused?.id, p.alert?.id ?: if (p.split) p.compact.right?.id else null)
     LaunchedEffect(contentKey) {
         appear.snapTo(0f)
         appear.animateTo(1f, tween(200, delayMillis = 60))
@@ -180,8 +234,7 @@ fun IslandOverlay(
         Box(
             Modifier
                 .size(width, height)
-                .clip(RoundedCornerShape(radius))
-                .background(fill)
+                .clip(RoundedCornerShape(radius.coerceAtLeast(0.dp)))
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { off ->
@@ -189,13 +242,7 @@ fun IslandOverlay(
                             when (cur.kind) {
                                 PresentationKind.DOT -> cb.onMode(IslandMode.COLLAPSED)
                                 PresentationKind.COLLAPSED -> {
-                                    val two = cur.count >= 2
-                                    val target = when {
-                                        !two -> cur.focused
-                                        off.x >= size.width / 2f -> cur.compact.right
-                                        else -> cur.compact.left
-                                    }
-                                    if (target != null) cb.onOpen(target)
+                                    cur.compactAt(off.x.toDp().value)?.let(cb.onOpen)
                                 }
                                 PresentationKind.EXPANDED -> cur.focused?.let { cb.onOpen(it) }
                                 PresentationKind.ALERT -> cur.alert?.let {
@@ -205,11 +252,12 @@ fun IslandOverlay(
                                 else -> Unit
                             }
                         },
-                        onLongPress = {
+                        onLongPress = { off ->
                             val cur = latest
                             if (cur.kind == PresentationKind.COLLAPSED || cur.kind == PresentationKind.DOT) {
                                 cb.onHaptic()
-                                cb.onMode(IslandMode.EXPANDED)
+                                if (cur.kind == PresentationKind.DOT) cb.onMode(IslandMode.EXPANDED)
+                                else cur.compactAt(off.x.toDp().value)?.let(cb.onOpen)
                             }
                         },
                     )
@@ -237,12 +285,20 @@ fun IslandOverlay(
                 },
             contentAlignment = Alignment.TopCenter,
         ) {
+            if (p.split) {
+                val bubble = Modifier.size(p.bubbleW.dp).islandChrome(p.bubbleW.dp / 2, fill, accent, glass, aurora)
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(IslandPresenter.BUBBLE_GAP.dp)) {
+                    if (p.bubbleLeft) Box(bubble)
+                    Box(Modifier.weight(1f).fillMaxHeight().islandChrome(radius, fill, accent, glass, aurora))
+                    if (!p.bubbleLeft) Box(bubble)
+                }
+            } else Box(Modifier.fillMaxSize().islandChrome(radius, fill, accent, glass, aurora))
             Box(
                 Modifier
                     .requiredSize(p.widthDp.dp, p.heightDp.dp)
                     .graphicsLayer { alpha = appear.value },
             ) {
-                CompositionLocalProvider(LocalCardRoom provides CardRoom(settings.cardSide.dp, settings.cardExtraH.dp)) {
+                CompositionLocalProvider(LocalCardRoom provides CardRoom(settings.cardSide.dp, settings.cardExtraH.dp), LocalIsland provides settings) {
                     IslandContent(p, layout, scale, tick, settings.idleInfo && !calibrating, cb)
                 }
             }
@@ -318,63 +374,46 @@ private fun IdleInfo(layout: IslandLayout, scale: Float) {
 
 @Composable
 private fun CompactRow(p: Presentation, layout: IslandLayout, scale: Float, tick: Tick) {
-    val two = p.count >= 2
-    val left = p.compact.left
-    val right = p.compact.right
-    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-            if (left != null) {
-                if (two) PairChip(left, scale, layout.pillHeightDp, tick, leftSide = true)
-                else IconChip(left, scale, layout.pillHeightDp)
-            }
+    val a = p.compact.left ?: return
+    val mainW = p.widthDp - p.bubbleSpace
+    val shift = layout.centerShiftDp - p.centerShiftDp + if (p.bubbleLeft) -p.bubbleSpace / 2 else p.bubbleSpace / 2
+    val style = IslandStyle.of(a)
+    val iconSize = min(IslandMetrics.ICON_DP * scale, p.heightDp - 4).dp
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.width(mainW.dp).align(if (p.bubbleLeft) Alignment.CenterEnd else Alignment.CenterStart)) {
+            TopRow(mainW, shift, layout.gapDp, p.heightDp, 0.dp,
+                left = {
+                    if (style.label.isNotEmpty()) Box(Modifier.padding(start = 10.dp)) { ValueText(style.label, Color.White, scale) }
+                    else if (style.waveLeft) Box(Modifier.padding(start = 8.dp)) { Waveform(accentOf(a), true, scale) }
+                    else Box(Modifier.padding(start = iconInset(p.heightDp, scale))) {
+                        if (a.kind == IslandKind.MEDIA) CompactMedia(a, iconSize)
+                        else ActivityIcon(if (style.glyph == null) a else a.copy(glyph = style.glyph), iconSize)
+                    }
+                },
+                right = { Box(Modifier.padding(end = IslandMetrics.TEXT_INSET_DP.dp)) { TrailingValue(a, scale, tick) } },
+            )
         }
-        Spacer(Modifier.width(layout.gapDp.dp))
-        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
-            if (right != null) {
-                if (two) PairChip(right, scale, layout.pillHeightDp, tick, leftSide = false)
-                else ValueChip(right, scale, tick)
+        if (p.split) {
+            Box(Modifier.size(p.bubbleW.dp).align(if (p.bubbleLeft) Alignment.CenterStart else Alignment.CenterEnd), contentAlignment = Alignment.Center) {
+                val secondary = p.compact.right ?: return@Box
+                if (secondary.kind == IslandKind.DEVICE && secondary.progress != null) {
+                    ProgressRing(secondary.progress, accentOf(secondary), (p.bubbleW - 4).dp)
+                    GlyphIcon(secondary.glyph, accentOf(secondary), Modifier.size(iconSize * .7f))
+                } else if (secondary.kind == IslandKind.MEDIA) CompactMedia(secondary, iconSize)
+                else ActivityIcon(secondary, iconSize)
             }
         }
     }
+}
+
+@Composable
+private fun CompactMedia(a: IslandActivity, size: Dp) {
+    if (LocalIsland.current.mediaArt) MediaArt(a, size)
+    else GlyphIcon(Glyph.NOTE, accentOf(a), Modifier.size(size))
 }
 
 /** The icon is concentric with the rounded end of the pill. */
 private fun iconInset(pillH: Float, scale: Float): Dp = max(4f, (pillH - IslandMetrics.ICON_DP * scale) / 2f).dp
-
-@Composable
-private fun IconChip(a: IslandActivity, scale: Float, pillH: Float) {
-    Box(Modifier.padding(start = iconInset(pillH, scale))) {
-        ActivityIcon(a, (IslandMetrics.ICON_DP * scale).dp)
-    }
-}
-
-@Composable
-private fun ValueChip(a: IslandActivity, scale: Float, tick: Tick) {
-    Box(Modifier.padding(end = IslandMetrics.TEXT_INSET_DP.dp)) {
-        TrailingValue(a, scale, tick)
-    }
-}
-
-@Composable
-private fun PairChip(a: IslandActivity, scale: Float, pillH: Float, tick: Tick, leftSide: Boolean) {
-    val inset = iconInset(pillH, scale)
-    Row(
-        Modifier.padding(start = if (leftSide) inset else 0.dp, end = if (leftSide) 0.dp else inset),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Mirrored: on both sides the icon fills the round end of the pill, and the value is next to the camera.
-        val value = !IslandChips.trailing(a, tick.wallMs).empty
-        if (!leftSide && value) {
-            TrailingValue(a, scale, tick)
-            Spacer(Modifier.width(IslandMetrics.ICON_TEXT_GAP_DP.dp))
-        }
-        ActivityIcon(a, (IslandMetrics.ICON_DP * scale).dp)
-        if (leftSide && value) {
-            Spacer(Modifier.width(IslandMetrics.ICON_TEXT_GAP_DP.dp))
-            TrailingValue(a, scale, tick)
-        }
-    }
-}
 
 /** What an activity shows on the camera's other side: its clock, its short text, a waveform or a ring. */
 @Composable
@@ -382,7 +421,20 @@ private fun TrailingValue(a: IslandActivity, scale: Float, tick: Tick) {
     val color = accentOf(a)
     val clock = a.clock
     val progress = a.progress
+    val style = IslandStyle.of(a)
     when {
+        style.trail == Trail.WAVE -> Waveform(color, true, scale)
+        style.trail == Trail.CAPSULE -> Box(Modifier.border(1.dp, color, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp)) {
+            ValueText(style.value, color, scale * .88f)
+        }
+        style.trail == Trail.BATTERY -> Row(verticalAlignment = Alignment.CenterVertically) {
+            ValueText(style.value, color, scale)
+            Spacer(Modifier.width(4.dp))
+            val pct = style.value.removeSuffix("%").toFloatOrNull() ?: 0f
+            Box(Modifier.size(21.dp, 11.dp).border(1.dp, color, RoundedCornerShape(3.dp)).padding(2.dp)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth((pct / 100).coerceIn(.02f, 1f)).background(color, RoundedCornerShape(1.dp)))
+            }
+        }
         a.kind == IslandKind.MEDIA -> Waveform(color, a.media?.playing == true, scale)
         clock != null -> ValueText(IslandFormat.clock(clock.valueMs(tick.wallMs)), color, scale)
         a.compactText.isNotEmpty() -> ValueText(a.compactText, color, scale)
@@ -432,7 +484,7 @@ private fun Avatar(a: IslandActivity, size: Dp) {
     val art = remember(a.id, a.artVersion) { IslandPayloads.art(a.id) }
     if (art != null) {
         Image(art, null, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
-    } else if (a.kind == IslandKind.MESSAGE) {
+    } else if (round) {
         val initial = a.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
         Box(Modifier.size(size).clip(shape).background(accentOf(a)), contentAlignment = Alignment.Center) {
             BasicText(
@@ -452,7 +504,7 @@ private fun MediaArt(a: IslandActivity, size: Dp) {
     val art = remember(a.id, a.artVersion) { IslandPayloads.art(a.id) }
     val app = remember(a.pkg) { a.pkg?.let { IslandPayloads.appIcon(ctx, it) } }
     val pic = art ?: app
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(size * .22f)
     if (pic != null) {
         Image(pic, null, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
     } else {
@@ -565,7 +617,16 @@ private fun AlertContent(p: Presentation, layout: IslandLayout, scale: Float, ti
     val a = p.alert ?: return
     val rich = a.kind == IslandKind.MESSAGE || a.kind == IslandKind.NOTIFICATION
     val icon = (IslandMetrics.ICON_DP * scale).dp
-    if (rich) {
+    val style = IslandStyle.of(a)
+    if (style.slim) {
+        TopRow(p.widthDp, layout.centerShiftDp - p.centerShiftDp, layout.gapDp, layout.pillHeightDp, 10.dp,
+            left = {
+                if (style.label.isNotEmpty()) ValueText(style.label, Color.White, scale)
+                else GlyphIcon(a.glyph, accentOf(a), Modifier.size(icon))
+            },
+            right = { TrailingValue(a, scale, tick) },
+        )
+    } else if (rich) {
         val inside = IslandPresenter.holeInsideCard(layout, p.widthDp)
         Column(Modifier.fillMaxSize()) {
             TopRow(
@@ -645,15 +706,18 @@ private fun ExpandedContent(p: Presentation, layout: IslandLayout, scale: Float,
 
 @Composable
 private fun DotsRow(count: Int, focus: Int) {
+    val style = LocalIsland.current
     Row(
         Modifier.fillMaxWidth().height(IslandPresenter.DOTS_ROW_DP.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(count) { i ->
+            val selected = i == focus && style.islandTheme == IslandTheme.MATERIAL
+            val w by animateDpAsState(if (selected) 14.dp else 5.dp, spring(.7f, 700f), label = "activity")
             Box(
-                Modifier.padding(horizontal = 2.5.dp).size(5.dp).clip(CircleShape)
-                    .background(if (i == focus) Color.White else Color(0x59FFFFFF)),
+                Modifier.padding(horizontal = 2.5.dp).size(w, 5.dp).clip(CircleShape)
+                    .background(if (selected) style.tint() else if (i == focus) Color.White else Color(0x59FFFFFF)),
             )
         }
     }
@@ -685,9 +749,19 @@ private fun MediaBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
             ) {
                 a.actions.forEach { act ->
                     val big = act.id == "toggle"
-                    PressBox({ cb.onAction(a.id, act.id) }, Modifier.size(44.dp)) {
-                        GlyphIcon(act.glyph, Color.White, Modifier.size(if (big) 30.dp else 24.dp))
+                    val style = LocalIsland.current
+                    val tonal = big && (style.islandTheme == IslandTheme.MATERIAL || style.islandTheme == IslandTheme.ONEUI)
+                    val shape = when {
+                        tonal -> Modifier.size(56.dp, 40.dp).background(style.tint(), RoundedCornerShape(if (style.islandTheme == IslandTheme.ONEUI) 22.dp else 15.dp))
+                        big && style.islandTheme == IslandTheme.FOCUS -> Modifier.size(42.dp).border(1.dp, style.tint(), RoundedCornerShape(10.dp))
+                        else -> Modifier.size(44.dp)
                     }
+                    PressBox({ cb.onAction(a.id, act.id) }, shape) {
+                        GlyphIcon(act.glyph, if (tonal) Color.Black else Color.White, Modifier.size(if (big) 30.dp else 24.dp))
+                    }
+                }
+                if (a.id == MediaLogic.ID) PressBox({ cb.onAction(a.id, "output") }, Modifier.size(40.dp)) {
+                    GlyphIcon(Glyph.EARBUDS, BodyColor, Modifier.size(20.dp))
                 }
             }
         }
@@ -788,21 +862,22 @@ private fun TimerBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
             Modifier.fillMaxWidth().height(IslandMetrics.TIME_ROW_H_DP.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                BasicText(
-                    big,
-                    Modifier.height(40.dp),
-                    style = TextStyle(
-                        color = color, fontSize = 34.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum",
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Line(a.title, 13f, FontWeight.Normal, Muted, IslandMetrics.SUB_H_DP)
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                a.actions.take(3).forEach { act -> ActionButton(act, 44.dp) { cb.onAction(a.id, act.id) } }
+                a.actions.take(3).forEach { act -> ActionButton(act, 48.dp) { cb.onAction(a.id, act.id) } }
             }
+            BasicText(
+                a.title,
+                Modifier.weight(1f).padding(horizontal = 10.dp),
+                style = TextStyle(color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.End),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                big,
+                style = TextStyle(color = color, fontSize = 38.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
@@ -813,8 +888,14 @@ private fun CallBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
     val status = if (clock != null) a.subtitle + " \u00b7 " + IslandFormat.clock(clock.valueMs(tick.wallMs)) else a.subtitle
     Column(Modifier.fillMaxWidth().padding(horizontal = LocalCardRoom.current.side)) {
         Spacer(Modifier.height(IslandMetrics.BODY_TOP_DP.dp))
-        Line(a.title, 17f, FontWeight.SemiBold, Color.White, IslandMetrics.TITLE_H_DP)
-        Line(status, 13f, FontWeight.Normal, Muted, IslandMetrics.SUB_H_DP)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(a, 34.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Line(a.title, 17f, FontWeight.SemiBold, Color.White, IslandMetrics.TITLE_H_DP)
+                Line(status, 13f, FontWeight.Normal, Muted, IslandMetrics.SUB_H_DP)
+            }
+        }
         if (a.actions.isNotEmpty()) {
             Spacer(Modifier.height(IslandMetrics.CALL_GAP_DP.dp))
             Row(
@@ -846,7 +927,9 @@ private fun RichBody(a: IslandActivity, cb: IslandCallbacks) {
                 if (a.body.isNotBlank()) BodyLines(a.body)
             }
         }
-        if (progress != null) {
+        if (a.id == SystemEvents.TORCH_ID && progress != null) {
+            BrightnessSlider(progress, color) { cb.onAction(a.id, "level:$it") }
+        } else if (progress != null) {
             Box(Modifier.fillMaxWidth().height(IslandMetrics.BAR_H_DP.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxWidth().height(4.dp)) {
                     drawRoundRect(Color(0x40FFFFFF), size = Size(size.width, size.height), cornerRadius = CornerRadius(size.height / 2f))
@@ -860,7 +943,7 @@ private fun RichBody(a: IslandActivity, cb: IslandCallbacks) {
         }
         if (a.actions.isNotEmpty()) {
             Row(
-                Modifier.fillMaxWidth().height(IslandMetrics.ACTION_ROW_H_DP.dp),
+                Modifier.fillMaxWidth().height(IslandMetrics.ACTION_ROW_H_DP.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -868,6 +951,38 @@ private fun RichBody(a: IslandActivity, cb: IslandCallbacks) {
             }
         }
         if (a.reply) ReplyRows(a, cb)
+    }
+}
+
+@Composable
+private fun BrightnessSlider(progress: Float, color: Color, onLevel: (Int) -> Unit) {
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val send by rememberUpdatedState(onLevel)
+    fun change(fraction: Float) {
+        val level = (fraction * 100).roundToInt().coerceIn(1, 100)
+        if (drag != level / 100f) send(level)
+        drag = level / 100f
+    }
+    val fraction = drag ?: progress
+    Canvas(Modifier.fillMaxWidth().height(40.dp).semantics {
+        contentDescription = "Flashlight brightness"
+        progressBarRangeInfo = ProgressBarRangeInfo(fraction, .01f..1f)
+        setProgress { change(it); drag = null; true }
+    }.pointerInput(Unit) {
+        detectTapGestures { change(it.x / size.width); drag = null }
+    }.pointerInput(Unit) {
+        detectHorizontalDragGestures(onDragCancel = { drag = null }, onDragEnd = { drag = null }) { pos, _ ->
+            pos.consume()
+            change(pos.position.x / size.width)
+        }
+    }) {
+        val h = 7.dp.toPx()
+        val left = Offset(h / 2, center.y)
+        val right = Offset(size.width - h / 2, center.y)
+        drawLine(Soft, left, right, h, StrokeCap.Round)
+        val thumb = Offset(left.x + fraction * (right.x - left.x), center.y)
+        drawLine(color, left, thumb, h, StrokeCap.Round)
+        drawCircle(Color.White, 7.dp.toPx(), thumb)
     }
 }
 
@@ -938,12 +1053,13 @@ private fun ReplyRows(a: IslandActivity, cb: IslandCallbacks) {
 private fun PressBox(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val click by rememberUpdatedState(onClick)
     var pressed by remember { mutableStateOf(false) }
-    val s by animateFloatAsState(if (pressed) 0.88f else 1f, tween(90), label = "press")
+    val expressive = LocalIsland.current.islandTheme == IslandTheme.MATERIAL
+    val s by animateFloatAsState(if (pressed) 0.88f else 1f, if (expressive) spring(.62f, 880f) else tween(90), label = "press")
     Box(
         Modifier
             .graphicsLayer {
                 scaleX = s
-                scaleY = s
+                scaleY = if (expressive) 1f + (1f - s) * .4f else s
             }
             .then(modifier)
             .pointerInput(Unit) {

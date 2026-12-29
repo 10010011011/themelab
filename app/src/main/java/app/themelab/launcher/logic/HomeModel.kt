@@ -5,6 +5,23 @@ enum class ItemKind { APP, WIDGET, FOLDER, APPWIDGET, SHORTCUT }
 
 enum class DrawerStyle { SWIPE_UP, SIDE_TRAY, NONE }
 
+enum class Appearance { LIGHT, DARK, AUTO }
+enum class HomeInk { AUTO, LIGHT, DARK }
+enum class ClockFace(val label: String) {
+    THEME("Theme"), DIGITAL("Digital"), DIAL("Analog"), SPLIT("Split"), STACKED("Stacked"), SERIF("Serif");
+
+    fun resolved(themeId: String): ClockFace = if (this != THEME) this else when (themeId) {
+        "expressive" -> SPLIT
+        "matcha", "nord" -> DIAL
+        "nocturne" -> STACKED
+        "bloom", "paper" -> SERIF
+        else -> DIGITAL
+    }
+}
+
+enum class TimeFormat(val label: String) { AUTO("System"), H12("12-hour"), H24("24-hour") }
+enum class DateStyle(val label: String) { FULL("Long"), SHORT("Short"), NONE("Hidden") }
+
 /** What a swipe to the right on the first page shows. */
 enum class LeftPage(val label: String) {
     /** Google's Discover feed where the phone allows it, ThemeLab's own page where it does not. */
@@ -73,6 +90,22 @@ data class HomeConfig(
     /** The row of favourites at the bottom. Its icons are kept while it is off. */
     val taskbar: Boolean = true,
     val leftPage: LeftPage = LeftPage.DISCOVER,
+    val accent: Int = 0,
+    val systemPalette: Boolean = false,
+    val appearance: Appearance = Appearance.DARK,
+    val ink: HomeInk = HomeInk.AUTO,
+    val clockScale: Int = 100,
+    val clockWeight: Int = 0,
+    val clockFace: ClockFace = ClockFace.THEME,
+    val timeFormat: TimeFormat = TimeFormat.AUTO,
+    val dateStyle: DateStyle = DateStyle.FULL,
+    val dockOpacity: Int = 100,
+    /** Empty follows the system. Otherwise an asset ID or the ID of a private imported image. */
+    val wallpaper: String = "",
+    val wallpaperDim: Int = 0,
+    val wallpaperBlur: Int = 0,
+    val wallpaperSaturation: Int = 100,
+    val wallpaperMotion: Boolean = false,
 ) {
     val grid: GridSpec get() = GridSpec(cols, rows)
 

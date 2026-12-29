@@ -36,7 +36,7 @@ enum class Perm(
     ),
     ACCESSIBILITY(
         "Accessibility service",
-        "Draws the island above the status bar, locks the screen on a double tap, and closes paused apps that are opened from elsewhere. It cannot read what is on your screen.",
+        "Draws the island, locks on double tap and checks the foreground app to enforce pauses. Optional Recents tap-to-home checks the system launcher's layout for blank areas. No screen text is collected.",
         main = true,
     ),
     BATTERY("Run in the background", "Keeps battery saving from stopping the island after a while.", main = true),

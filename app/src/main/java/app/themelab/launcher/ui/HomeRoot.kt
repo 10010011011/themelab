@@ -493,6 +493,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                     ui.screen = Screen.Pages
                 },
         ) {
+            HomeWallpaper(cfg, pagerState, ui.screen == null && !drawer.isOpen && !panel.visible)
             val swipe by rememberUpdatedState(cfg)
             Column(
                 Modifier.fillMaxSize()
@@ -860,13 +861,24 @@ private fun Modifier.homeSwipes(blocked: () -> Boolean, onUp: (Float) -> Unit, o
 /** Blurs the wallpaper behind the drawer and the settings on phones that can do it. The dark sheet works without. */
 @Composable
 private fun WallpaperBlur(amount: () -> Float) {
-    val window = LocalActivity.current?.window ?: return
+    val activity = LocalActivity.current ?: return
+    val window = activity.window ?: return
     val density = LocalDensity.current.density
     val now by rememberUpdatedState(amount)
     LaunchedEffect(window) {
         val manager = window.context.getSystemService(WindowManager::class.java)
         if (manager?.isCrossWindowBlurEnabled != true) return@LaunchedEffect
-        snapshotFlow { (now() * 10f).roundToInt() }.collect { runCatching { window.setBackgroundBlurRadius((it * 6 * density).toInt()) } }
+        var seeThrough = false
+        snapshotFlow { (now() * 10f).roundToInt() }.collect {
+            runCatching {
+                // Blur needs a see-through window, only for as long as it shows: otherwise the app behind keeps drawing.
+                if ((it > 0) != seeThrough) {
+                    seeThrough = it > 0
+                    activity.setTranslucent(seeThrough)
+                }
+                window.setBackgroundBlurRadius((it * 6 * density).toInt())
+            }
+        }
     }
 }
 

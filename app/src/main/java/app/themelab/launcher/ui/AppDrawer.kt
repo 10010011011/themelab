@@ -87,8 +87,9 @@ class DrawerState(private val scope: CoroutineScope) {
 
     /** 0 is closed, 1 is open. */
     val progress: Float get() = anim.value
-    val visible: Boolean get() = anim.value > 0.002f || anim.targetValue > 0f
-    val isOpen: Boolean get() = anim.targetValue > 0.5f
+    // Derived: the home screen reads these while composing. As plain getters they made it compose on every frame.
+    val visible: Boolean by derivedStateOf { anim.value > 0.002f || anim.targetValue > 0f }
+    val isOpen: Boolean by derivedStateOf { anim.targetValue > 0.5f }
 
     /** How far the finger goes for the whole way, in pixels. */
     var travel = 1000f

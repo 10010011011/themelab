@@ -1,0 +1,23 @@
+{
+  "schema": 1, "id": "focus", "name": "Focus", "author": "ThemeLab",
+  "about": "A thin display clock, flat surfaces and paper-white icons with one red accent.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#FF5F5F", "onAccent": "#1B0808",
+    "sheet": "#F70E0F10", "card": "#FF17171A", "cardHigh": "#FF26262B",
+    "text": "#FFECEBE8", "textDim": "#FF969692",
+    "homeText": "#FFECEBE8", "dock": "#42000000", "folder": "#4DFFFFFF", "scrim": "#8F000000",
+    "good": "#30D158", "warn": "#FFB340", "danger": "#FF5F5F"
+  },
+  "shapes": { "card": 6, "chip": 6, "menu": 8, "folder": 6, "dock": 6, "widget": 6 },
+  "icons": { "shape": "squircle", "look": "mono", "fg": "#FFECEBE8", "bg": "#131316" },
+  "type": { "clockWeight": 200 },
+  "home": {
+    "cols": 4, "rows": 6,
+    "items": [
+      { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+      { "kind": "widget", "ref": "controls", "col": 0, "row": 2, "w": 4, "h": 1 },
+      { "kind": "widget", "ref": "session", "col": 0, "row": 3, "w": 4, "h": 1 }
+    ]
+  }
+}

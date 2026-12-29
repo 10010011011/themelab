@@ -194,7 +194,7 @@ object IslandGeometry {
             }
             else -> {
                 var h = top + richTextRowDp(a)
-                if (a.progress != null) h += IslandMetrics.BAR_H_DP
+                if (a.progress != null) h += if (a.id == SystemEvents.TORCH_ID) 40f else IslandMetrics.BAR_H_DP
                 if (a.actions.isNotEmpty()) h += IslandMetrics.ACTION_ROW_H_DP
                 if (a.reply) h += IslandMetrics.REPLY_H_DP
                 h + bottom

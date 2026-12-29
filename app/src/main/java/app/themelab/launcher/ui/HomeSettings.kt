@@ -75,7 +75,7 @@ fun HomeSettings(store: HomeStore, appState: AppState, env: ItemEnv, actions: Ho
             Pages.tidy(s.copy(config = next, items = items))
         }
         val new = store.state.config
-        if (listOf(old.iconPack, old.iconShape, old.iconLook, old.themeId) != listOf(new.iconPack, new.iconShape, new.iconLook, new.themeId)) Lab.apps.refresh()
+        if (old.accent != new.accent || listOf(old.iconPack, old.iconShape, old.iconLook, old.themeId) != listOf(new.iconPack, new.iconShape, new.iconLook, new.themeId)) Lab.apps.refresh()
     }
 
     androidx.activity.compose.BackHandler(enabled = page != Page.HUB) { page = Page.HUB }
@@ -189,10 +189,13 @@ private fun LookPage(store: HomeStore, set: ((HomeConfig) -> HomeConfig) -> Unit
     val themes by Lab.themes.themes.collectAsState()
     val problems by Lab.themes.problems.collectAsState()
     val packs by produceState(emptyList<Pair<String, String>>()) { value = withContext(Dispatchers.IO) { IconPack.installed(context) } }
-    Heading("Theme")
-    themes.forEach { ThemeCard(it, it.id == Lab.theme().id, store) }
-    if (themes.size == 1) Note("New theme packs show up here as soon as they are part of the app. They bring colours, icons, fonts, widgets and a wallpaper.")
+    Heading("Device themes (${themes.size})")
+    var selected by remember(c.themeId) { mutableStateOf(c.themeId) }
+    val current = themes.find { it.id == selected } ?: themes.first()
+    ThemeStrip(themes, current.id) { selected = it }
+    androidx.compose.runtime.key(current.id) { ThemeCard(current, current.id == c.themeId, store) }
     problems.forEach { Note(it, LocalLab.current.warn) }
+    AppearanceControls(c, themes, set)
     Heading("Icons")
     Group {
         ChoiceRow("Shape", listOf("From theme" to "") + IconShape.entries.map { it.label to it.id }, c.iconShape) { v -> set { it.copy(iconShape = v) } }
@@ -208,19 +211,49 @@ private fun LookPage(store: HomeStore, set: ((HomeConfig) -> HomeConfig) -> Unit
 }
 
 @Composable
+fun ThemeStrip(themes: List<ThemeSpec>, selected: String, onSelect: (String) -> Unit) {
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(selected, themes) {
+        val index = themes.indexOfFirst { it.id == selected }
+        if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
+    }
+    androidx.compose.foundation.lazy.LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        items(themes, key = { it.id }) { spec ->
+            ThemePoster(spec, selected == spec.id) { onSelect(spec.id) }
+        }
+    }
+}
+
+@Composable
+private fun ThemePoster(spec: ThemeSpec, selected: Boolean, onSelect: () -> Unit) {
+    val t = LocalLab.current
+    val preview by produceState<ImageBitmap?>(null, spec.id) { value = withContext(Dispatchers.IO) { Lab.themes.picture(spec, spec.preview) } }
+    val radius by androidx.compose.animation.core.animateDpAsState(if (selected) 26.dp else 18.dp, Motion.spatialFast(), label = "theme")
+    val corner = androidx.compose.foundation.shape.RoundedCornerShape(radius)
+    Column(Modifier.size(112.dp, 200.dp).clickable(onClick = onSelect), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(112.dp, 154.dp).border(2.dp, if (selected) t.accent else Color.Transparent, corner)
+            .padding(5.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(radius - 4.dp)).background(Color(spec.colors.card)), contentAlignment = Alignment.TopCenter) {
+            preview?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            val time = if (spec.id == "nocturne" || spec.id == "expressive") "09\n41" else "9:41"
+            val ink = if (spec.id == "expressive") Color(spec.colors.onAccent) else Color(spec.colors.homeText)
+            LabText(time, Modifier.padding(top = 11.dp), 24, ink, androidx.compose.ui.text.font.FontWeight(spec.type.clockWeight),
+                align = androidx.compose.ui.text.style.TextAlign.Center)
+            if (selected) Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(23.dp).background(t.accent, CircleShape), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Icon(UiIcons.Check, "Selected", Modifier.size(16.dp), tint = t.onAccent)
+            }
+        }
+        LabText(spec.name, size = 13, color = if (selected) t.accent else t.text, align = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
 private fun ThemeCard(spec: ThemeSpec, active: Boolean, store: HomeStore) {
     val t = LocalLab.current
-    val scope = rememberCoroutineScope()
-    val preview by produceState<ImageBitmap?>(null, spec.id) { value = withContext(Dispatchers.IO) { Lab.themes.picture(spec, spec.preview) } }
-    var open by remember { mutableStateOf(false) }
     var wallpaper by remember { mutableStateOf(true) }
     var layout by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(t.cardShape).background(t.card)
-            .then(if (active) Modifier.border(1.5.dp, t.accent, t.cardShape) else Modifier)
-            .clickable(enabled = !active) { open = !open }.padding(16.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).then(t.surface(t.cardShape, t.card)).padding(16.dp),
     ) {
-        preview?.let { Image(it, null, Modifier.fillMaxWidth().height(150.dp).padding(bottom = 12.dp).clip(t.widgetShape), contentScale = ContentScale.Crop) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 LabText(spec.name, size = 17)
@@ -231,15 +264,16 @@ private fun ThemeCard(spec: ThemeSpec, active: Boolean, store: HomeStore) {
             }
         }
         if (active) LabText("In use", Modifier.padding(top = 6.dp), size = 13, color = t.good)
-        if (open && !active) {
+        if (spec.wallpaper != null || spec.home != null || !active) {
             if (spec.wallpaper != null) SwitchRow("Use its wallpaper", wallpaper) { wallpaper = it }
             if (spec.home != null) SwitchRow("Use its widgets and grid", layout, "Your icons stay and move around them.") { layout = it }
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
-                LabButton("Apply", filled = true) {
-                    open = false
-                    store.updateWithUndo { ThemeLayout.apply(it, spec, layout) }
+                LabButton(if (active) "Reapply defaults" else "Apply", filled = true) {
+                    store.updateWithUndo {
+                        val next = ThemeLayout.apply(it, spec, layout)
+                        if (wallpaper && spec.wallpaper != null) next.copy(config = next.config.copy(wallpaper = spec.id)) else next
+                    }
                     Lab.apps.refresh()
-                    if (wallpaper && spec.wallpaper != null) scope.launch(Dispatchers.IO) { Lab.themes.applyWallpaper(spec) }
                 }
             }
         }

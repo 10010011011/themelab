@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.1
+
+- Tapping beside the cards in recent apps goes home by default (the accessibility service reads that one screen).
+- Live activities and alerts use a long pill with their halves at its ends; it can be turned off.
+- Timer card: buttons on the left, label and large time on the right.
+- Smoother: no recomposition of the home screen on every frame of drawer and left-page swipes; the home window is opaque except while blurring; a baseline profile; one compile through Shizuku after each update.
+
+## 0.4.0
+
+- Twelve separate device designs with selectable wallpaper, widget layout, clock faces, dock opacity, appearance, hex accents and icon treatment. The home role screen now lets you choose your starting theme.
+- Six independent island styles with glass finish, compact art and bubble placement settings, a live preview, and adjustable alert duration. Device and mode indicators persist independently of transient alerts.
+- Quick actions and focus timer widgets. Start, pause, resume or end a session from the widget or the island. No exact-alarm permission.
+- Five optional live gradients, the Android live wallpaper picker, and custom image/GIF support with size limits.
+- Import and export portable Studio presets with the Android document picker. No app lists, permission switches or notification contents are included.
+
 ## 0.3.0
 
 **New**

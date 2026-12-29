@@ -1,0 +1,16 @@
+{
+  "schema": 1, "id": "dune", "name": "Dune", "author": "ThemeLab",
+  "about": "Sunlit ridges, bold numerals and a copper-toned control strip.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#FFC552", "onAccent": "#3D1300", "sheet": "#FA25140D", "card": "#FF34201B", "cardHigh": "#FF57362C",
+    "homeText": "#481B13", "text": "#FFF1CD", "textDim": "#E4BF95", "dock": "#7856291C", "folder": "#77FFDAB1"
+  },
+  "shapes": { "card": 18, "chip": 14, "menu": 24, "folder": 16, "dock": 21, "widget": 22 },
+  "icons": { "shape": "rounded", "look": "mono", "fg": "#4E2512", "bg": "#FFDB9A" },
+  "type": { "clockWeight": 830 },
+  "home": { "cols": 4, "rows": 6, "items": [
+    { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+    { "kind": "widget", "ref": "controls", "col": 0, "row": 2, "w": 4, "h": 1 }
+  ] }
+}

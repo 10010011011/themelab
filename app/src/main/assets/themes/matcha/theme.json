@@ -1,0 +1,16 @@
+{
+  "schema": 1, "id": "matcha", "name": "Matcha", "author": "ThemeLab",
+  "about": "A botanical dial, moss-green icons and a focus session over tea terraces.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#B0EA83", "onAccent": "#0D340C", "sheet": "#FA0B1E18", "card": "#FF1B3328", "cardHigh": "#FF345441",
+    "homeText": "#153C2C", "text": "#F6FBE4", "textDim": "#B4D7BF", "dock": "#99516F4C", "folder": "#9AA7C286"
+  },
+  "shapes": { "card": 30, "chip": 24, "menu": 30, "folder": 18, "dock": 48, "widget": 34 },
+  "icons": { "shape": "circle", "look": "mono", "fg": "#103D2C", "bg": "#D4F8B8" },
+  "type": { "clockWeight": 520 },
+  "home": { "cols": 4, "rows": 6, "items": [
+    { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+    { "kind": "widget", "ref": "session", "col": 0, "row": 3, "w": 4, "h": 1 }
+  ] }
+}

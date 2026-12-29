@@ -1,0 +1,16 @@
+{
+  "schema": 1, "id": "paper", "name": "Paper", "author": "ThemeLab",
+  "about": "A quiet serif face, slate and vermilion, with a hand-printed landscape.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#FF916F", "onAccent": "#491B0D", "sheet": "#FB0C1721", "card": "#F6223344", "cardHigh": "#FF314858",
+    "homeText": "#102B41", "text": "#FFF9EB", "textDim": "#CFDBDE", "dock": "#82304857", "folder": "#9DE5ECF3"
+  },
+  "shapes": { "card": 16, "chip": 20, "menu": 22, "folder": 12, "dock": 19, "widget": 16 },
+  "icons": { "shape": "square", "look": "mono", "fg": "#142E41", "bg": "#FBF3DF" },
+  "type": { "clockWeight": 405 },
+  "home": { "cols": 4, "rows": 6, "items": [
+    { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+    { "kind": "widget", "ref": "brief", "col": 0, "row": 3, "w": 4, "h": 1 }
+  ] }
+}

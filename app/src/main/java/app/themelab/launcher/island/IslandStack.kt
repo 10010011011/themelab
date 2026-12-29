@@ -18,6 +18,9 @@ object IslandStack {
             IslandKind.NOTIFICATION -> if (a.id == NotifIndicator.ID) s.showIndicator else s.showOther
             IslandKind.ACTIVE -> s.showActive
             IslandKind.SYSTEM -> when {
+                a.id == SystemEvents.RINGER_ID -> s.showRinger
+                a.id == DeviceLogic.UNLOCK_ID -> s.showUnlock
+                a.id == DeviceLogic.HOTSPOT_ID -> s.showConnections
                 a.id == SystemEvents.CAMERA_ID || a.id == SystemEvents.MIC_ID -> s.showCamera
                 a.id == SystemEvents.TORCH_ID -> s.showTorch
                 a.id.startsWith(SystemEvents.MODE_PREFIX) -> s.showModes
@@ -25,7 +28,7 @@ object IslandStack {
                 else -> true
             }
             IslandKind.DEVICE -> s.keepDevices
-            IslandKind.CHARGING -> true
+            IslandKind.CHARGING -> a.id != SystemEvents.CHARGING_ID || s.keepCharging
         }
     }
 

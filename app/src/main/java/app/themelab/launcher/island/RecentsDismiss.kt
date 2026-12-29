@@ -39,6 +39,9 @@ class RecentsDismiss(private val service: AccessibilityService) {
     private var areas: List<Area> = emptyList()
     private var watching = false
     private var started = false
+    private var windowPackage: String? = null
+    private var windowClass = ""
+    private var activePackage: String? = null
     private val check = Runnable { check() }
 
     private val screenOff = object : BroadcastReceiver() {
@@ -61,6 +64,15 @@ class RecentsDismiss(private val service: AccessibilityService) {
 
     fun onEvent(event: AccessibilityEvent) {
         if (!started) return
+        if (!IslandHub.settings.value.recentsTapHome) {
+            if (watching) clear()
+            return
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            windowPackage = event.packageName?.toString()
+            windowClass = event.className?.toString().orEmpty()
+            if (watching && (windowPackage != activePackage || RecentsMatch.excluded(windowClass))) clear()
+        }
         when (event.eventType) {
             // The cards are moving: get out of the way, and look again once they rest.
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
@@ -72,6 +84,7 @@ class RecentsDismiss(private val service: AccessibilityService) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             -> soon(SETTLE_MS)
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> if (watching && !main.hasCallbacks(check)) soon(SETTLE_MS)
+            else -> Unit
         }
     }
 
@@ -80,51 +93,66 @@ class RecentsDismiss(private val service: AccessibilityService) {
         main.postDelayed(check, ms)
     }
 
-    private fun check() {
-        val wanted = recents
+    private fun currentAreas(): List<Area> {
+        if (!started || !IslandHub.settings.value.recentsTapHome) return emptyList()
         val root = runCatching { service.rootInActiveWindow }.getOrNull()
-        if (wanted == null || root == null || root.packageName?.toString() != wanted ||
-            !IslandHub.settings.value.recentsTapHome || !HomeRole.isDefault(service)
-        ) {
-            clear()
-            return
-        }
-        // Only the recent apps screen itself, not that launcher's settings.
-        if (root.findAccessibilityNodeInfosByViewId("$wanted:id/overview_panel").isNullOrEmpty()) {
+            ?: return emptyList()
+        val pkg = root.packageName?.toString() ?: return emptyList()
+        if (!RecentsMatch.candidate(pkg, recents) || !HomeRole.isDefault(service)) return emptyList()
+        val classes = root.className.toString() + " " + if (windowPackage == pkg) windowClass else ""
+        if (RecentsMatch.excluded(classes)) return emptyList()
+        activePackage = pkg
+        return runCatching { emptyAreas(root, classes) }.getOrDefault(emptyList())
+    }
+
+    private fun check() {
+        val next = currentAreas()
+        if (next.isEmpty()) {
             clear()
             return
         }
         watch(true)
-        show(emptyAreas(root))
+        show(next)
         // Looked at again even without an event, so a window can never outlive the screen it belongs to.
         soon(RECHECK_MS)
     }
 
-    private fun emptyAreas(root: AccessibilityNodeInfo): List<Area> {
+    private fun emptyAreas(root: AccessibilityNodeInfo, classes: String): List<Area> {
         val metrics = wm.currentWindowMetrics
         val bounds = metrics.bounds
-        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
-        val screen = Area(bounds.left, bounds.top + bars.top, bounds.right, bounds.bottom - bars.bottom)
+        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.systemGestures())
+        val screen = Area(bounds.left + bars.left, bounds.top + bars.top, bounds.right - bars.right, bounds.bottom - bars.bottom)
         val density = service.resources.displayMetrics.density
         val margin = (MARGIN_DP * density).roundToInt()
         val used = ArrayList<Area>()
+        val ids = mutableSetOf<String>()
         var cards = false
         var seen = 0
+        var incomplete = false
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
-            if (depth > MAX_DEPTH || seen++ > MAX_NODES || !node.isVisibleToUser) return
+            if (incomplete || !node.isVisibleToUser) return
+            if (depth > MAX_DEPTH || ++seen > MAX_NODES) {
+                incomplete = true
+                return
+            }
             val r = Rect()
             node.getBoundsInScreen(r)
+            val id = node.viewIdResourceName?.substringAfterLast('/').orEmpty()
+            ids += id
             val whole = r.width() >= screen.width * 0.95f && r.height() >= screen.height * 0.8f
-            val something = node.isClickable || node.isLongClickable || !node.contentDescription.isNullOrEmpty() || !node.text.isNullOrEmpty()
+            val something = id in RecentsMatch.cards || node.isClickable || node.isLongClickable || node.isFocusable || node.childCount == 0
             if (something && !whole && !r.isEmpty) {
                 used += Area(r.left - margin, r.top - margin, r.right + margin, r.bottom + margin)
-                if (r.height() > screen.height * 0.3f) cards = true
+                if (r.height() > screen.height * 0.3f && r.width() > screen.width * 0.22f) cards = true
             }
-            for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, depth + 1) }
+            for (i in 0 until node.childCount) {
+                if (incomplete) break
+                node.getChild(i)?.let { walk(it, depth + 1) }
+            }
         }
         walk(root, 0)
         // Without a card in sight the screen was not understood (or is empty); then nothing is covered.
-        if (!cards) return emptyList()
+        if (incomplete || !cards || !RecentsMatch.matches(classes, ids, activePackage != "com.android.systemui")) return emptyList()
         val min = (MIN_DP * density).roundToInt()
         return BlankAreas.compute(screen, used, min, min)
     }
@@ -138,15 +166,19 @@ class RecentsDismiss(private val service: AccessibilityService) {
         for (a in next) {
             var x = 0f
             var y = 0f
+            var moved = false
             val view = View(service)
             view.setOnTouchListener { _, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        moved = false
                         x = e.rawX
                         y = e.rawY
                     }
+                    MotionEvent.ACTION_MOVE -> if (abs(e.rawX - x) > slop || abs(e.rawY - y) > slop) moved = true
+                    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> moved = true
                     MotionEvent.ACTION_UP ->
-                        if (abs(e.rawX - x) <= slop && abs(e.rawY - y) <= slop && e.eventTime - e.downTime < TAP_MS) goHome()
+                        if (!moved && abs(e.rawX - x) <= slop && abs(e.rawY - y) <= slop && e.eventTime - e.downTime < TAP_MS) goHome(x.toInt(), y.toInt())
                 }
                 true
             }
@@ -157,18 +189,20 @@ class RecentsDismiss(private val service: AccessibilityService) {
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT,
             )
-            lp.gravity = Gravity.TOP or Gravity.LEFT
+            // These bounds come from getBoundsInScreen, not from the layout's reading direction.
+            lp.gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             lp.title = "ThemeLabRecents"
             runCatching { wm.addView(view, lp) }.onSuccess { catchers += view }
         }
     }
 
-    private fun goHome() {
-        val front = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+    private fun goHome(x: Int, y: Int) {
+        val pkg = activePackage
+        val stillBlank = currentAreas().any { x in it.left until it.right && y in it.top until it.bottom }
+        val sameScreen = pkg == activePackage
         clear()
-        // Checked once more: a tap must never throw the person out of an app.
-        if (front == null || front == recents) service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        if (sameScreen && stillBlank) service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
     }
 
     private fun removeWindows() {
@@ -179,6 +213,7 @@ class RecentsDismiss(private val service: AccessibilityService) {
 
     private fun clear() {
         main.removeCallbacks(check)
+        activePackage = null
         removeWindows()
         watch(false)
     }

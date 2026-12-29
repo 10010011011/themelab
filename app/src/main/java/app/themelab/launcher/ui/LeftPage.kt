@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +81,8 @@ class LeftPanel(private val scope: CoroutineScope) {
     val progress = Animatable(0f)
     var open by mutableStateOf(false)
         private set
-    val visible: Boolean get() = open || progress.value > 0.001f
+    // Derived, so that a swipe does not compose the home screen again on every frame.
+    val visible: Boolean by derivedStateOf { open || progress.value > 0.001f }
 
     fun drag(p: Float) {
         scope.launch { progress.snapTo(p.coerceIn(0f, 1f)) }

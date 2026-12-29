@@ -37,6 +37,21 @@ object HomeCodec {
         appendLine("swipeDown=${c.swipeDown.name}")
         appendLine("doubleTap=${c.doubleTap.name}")
         appendLine("theme=${c.themeId}")
+        appendLine("accent=${c.accent}")
+        appendLine("systemPalette=${flag(c.systemPalette)}")
+        appendLine("appearance=${c.appearance.name}")
+        appendLine("ink=${c.ink.name}")
+        appendLine("clockScale=${c.clockScale}")
+        appendLine("clockWeight=${c.clockWeight}")
+        appendLine("clockFace=${c.clockFace.name}")
+        appendLine("timeFormat=${c.timeFormat.name}")
+        appendLine("dateStyle=${c.dateStyle.name}")
+        appendLine("dockOpacity=${c.dockOpacity}")
+        appendLine("wallpaper=${Esc.enc(c.wallpaper)}")
+        appendLine("wallpaperDim=${c.wallpaperDim}")
+        appendLine("wallpaperBlur=${c.wallpaperBlur}")
+        appendLine("wallpaperSaturation=${c.wallpaperSaturation}")
+        appendLine("wallpaperMotion=${flag(c.wallpaperMotion)}")
         appendLine("iconShape=${c.iconShape}")
         appendLine("iconLook=${c.iconLook}")
         appendLine("iconPack=${c.iconPack}")
@@ -87,6 +102,21 @@ object HomeCodec {
             "swipeDown" -> c.copy(swipeDown = gesture(c.swipeDown))
             "doubleTap" -> c.copy(doubleTap = gesture(c.doubleTap))
             "theme" -> c.copy(themeId = value.ifEmpty { "stock" })
+            "accent" -> n?.let { c.copy(accent = it) } ?: c
+            "systemPalette" -> c.copy(systemPalette = value == "1")
+            "appearance" -> Appearance.entries.firstOrNull { it.name == value }?.let { c.copy(appearance = it) } ?: c
+            "ink" -> HomeInk.entries.firstOrNull { it.name == value }?.let { c.copy(ink = it) } ?: c
+            "clockScale" -> n?.let { c.copy(clockScale = it.coerceIn(70, 120)) } ?: c
+            "clockWeight" -> n?.let { c.copy(clockWeight = if (it == 0) 0 else it.coerceIn(100, 900)) } ?: c
+            "clockFace" -> ClockFace.entries.find { it.name == value }?.let { c.copy(clockFace = it) } ?: c
+            "timeFormat" -> TimeFormat.entries.find { it.name == value }?.let { c.copy(timeFormat = it) } ?: c
+            "dateStyle" -> DateStyle.entries.find { it.name == value }?.let { c.copy(dateStyle = it) } ?: c
+            "dockOpacity" -> n?.let { c.copy(dockOpacity = it.coerceIn(10, 100)) } ?: c
+            "wallpaper" -> c.copy(wallpaper = Esc.dec(value))
+            "wallpaperDim" -> n?.let { c.copy(wallpaperDim = it.coerceIn(0, 80)) } ?: c
+            "wallpaperBlur" -> n?.let { c.copy(wallpaperBlur = it.coerceIn(0, 24)) } ?: c
+            "wallpaperSaturation" -> n?.let { c.copy(wallpaperSaturation = it.coerceIn(0, 200)) } ?: c
+            "wallpaperMotion" -> c.copy(wallpaperMotion = value == "1")
             "iconShape" -> c.copy(iconShape = value)
             "iconLook" -> c.copy(iconLook = value)
             "iconPack" -> c.copy(iconPack = value)

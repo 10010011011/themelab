@@ -12,6 +12,17 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.BatteryManager
 import android.provider.AlarmClock
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.provider.CalendarContract
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
@@ -49,6 +60,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -58,6 +71,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -69,7 +86,18 @@ import app.themelab.launcher.island.IslandHub
 import app.themelab.launcher.island.IslandPayloads
 import app.themelab.launcher.island.MediaLogic
 import app.themelab.launcher.logic.WidgetSpec
+import app.themelab.launcher.logic.ClockFace
+import app.themelab.launcher.logic.TimeFormat
+import app.themelab.launcher.logic.DateStyle
+import app.themelab.launcher.island.IslandFormat
+import android.os.SystemClock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.mutableLongStateOf
 import app.themelab.launcher.system.Perm
+import app.themelab.launcher.system.SystemActions
+import app.themelab.launcher.system.Torch
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDateTime
@@ -89,6 +117,9 @@ object NativeWidgets {
         NativeWidgetSpec("music", "Music", "What is playing, with controls", 4, 1),
         NativeWidgetSpec("battery", "Battery", "Charge level", 2, 2),
         NativeWidgetSpec("search", "Search", "Apps and the web", 4, 1),
+        NativeWidgetSpec("controls", "Quick actions", "Flashlight, notifications, lock and quick settings", 4, 1),
+        NativeWidgetSpec("session", "Focus timer", "5 to 45 minutes with pause and resume on the island", 4, 1),
+        NativeWidgetSpec("brief", "Daily brief", "Your next event and battery at a glance", 4, 1),
     )
 
     fun label(ref: String): String = all.firstOrNull { it.ref == ref }?.label ?: ref
@@ -98,13 +129,21 @@ object NativeWidgets {
 fun NativeWidget(ref: String, modifier: Modifier = Modifier) {
     when (ref) {
         "clock" -> BoxWithConstraints(modifier.fillMaxSize()) {
-            val size = min(maxHeight * 0.5f, maxWidth * 0.3f).value.coerceIn(30f, 120f)
-            BigClock(Modifier.padding(start = 16.dp, top = 4.dp), timeSize = size.sp)
+            val t = LocalLab.current
+            val widthFactor = if (t.focus || t.clockFace == ClockFace.SPLIT) .23f else .255f
+            val room = if (t.clockFace == ClockFace.STACKED || t.clockFace == ClockFace.DIAL) .42f else .48f
+            val size = (min(maxHeight * room, maxWidth * widthFactor).value * t.clockScale).coerceIn(24f, 120f)
+            val center = t.alignClock
+            BigClock(Modifier.align(if (center) Alignment.Center else Alignment.CenterStart)
+                .padding(horizontal = if (center) 6.dp else 16.dp), timeSize = size.sp)
         }
         "agenda" -> AgendaWidget(modifier)
         "music" -> MusicWidget(modifier)
         "battery" -> BatteryWidget(modifier)
         "search" -> SearchWidget(modifier)
+        "controls" -> ControlsWidget(modifier)
+        "session" -> SessionWidget(modifier)
+        "brief" -> DailyBrief(modifier)
     }
 }
 
@@ -112,7 +151,7 @@ fun NativeWidget(ref: String, modifier: Modifier = Modifier) {
 private fun Tile(modifier: Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val t = LocalLab.current
     Box(
-        modifier.fillMaxSize().padding(6.dp).clip(t.widgetShape).background(t.card.copy(alpha = 0.88f))
+        modifier.fillMaxSize().padding(6.dp).then(t.surface(t.widgetShape, t.card.copy(alpha = if (t.glass) .67f else .9f)))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -153,30 +192,155 @@ fun BigClock(modifier: Modifier = Modifier, timeSize: TextUnit = 96.sp) {
     val now = rememberMinute()
     val events by Lab.agenda.events.collectAsState()
     val locale = LocalConfiguration.current.locales[0]
-    val time = now.format(DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", locale))
-    val date = now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", locale))
-    val shadow = Shadow(color = Color.Black.copy(alpha = 0.35f), offset = Offset(0f, 3f), blurRadius = 12f)
-    val small = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = t.homeText.copy(alpha = 0.9f), shadow = shadow, fontFamily = t.font)
-    Column(modifier) {
-        Text(
-            time,
-            Modifier.clickable(interactionSource = null, indication = null) { links.open(Intent(AlarmClock.ACTION_SHOW_ALARMS)) },
-            style = TextStyle(
-                fontSize = timeSize, lineHeight = timeSize * 1.08f, fontWeight = t.clockWeight, color = t.homeText,
-                letterSpacing = (-timeSize.value / 32f).sp, shadow = shadow, fontFamily = t.font,
-            ),
-        )
-        Text(date, Modifier.clickable(interactionSource = null, indication = null) { links.open(calendarAt(System.currentTimeMillis())) }, style = small, maxLines = 1)
+    val hour24 = when (t.timeFormat) {
+        TimeFormat.AUTO -> DateFormat.is24HourFormat(context)
+        TimeFormat.H12 -> false
+        TimeFormat.H24 -> true
+    }
+    val time = now.format(DateTimeFormatter.ofPattern(if (hour24) "HH:mm" else "h:mm", locale))
+    val date = now.format(DateTimeFormatter.ofPattern(if (t.dateStyle == DateStyle.SHORT) "EEE, d MMM" else "EEEE, d MMMM", locale))
+    val showDate = t.dateStyle != DateStyle.NONE
+    val shadow = Shadow(color = Color.Black.copy(alpha = 0.24f), offset = Offset(0f, 2f), blurRadius = 10f)
+    val small = TextStyle(
+        fontSize = if (t.focus) 12.sp else 15.sp, fontWeight = FontWeight.Medium, color = t.dateText, shadow = shadow,
+        fontFamily = t.font, letterSpacing = if (t.focus) 2.sp else 0.sp,
+    )
+    val dateLink = Modifier.clickable(interactionSource = null, indication = null) { links.open(calendarAt(System.currentTimeMillis())) }
+    val timeLink = Modifier.clickable(interactionSource = null, indication = null) { links.open(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
+    val face = TextStyle(fontSize = timeSize, lineHeight = timeSize * 1.08f, fontWeight = t.clockWeight, color = t.dateText,
+        letterSpacing = (-timeSize.value / if (t.glass) 18f else 32f).sp, shadow = shadow, fontFamily = t.font, fontFeatureSettings = "tnum")
+    val dateFirst = t.glass && t.clockFace != ClockFace.DIAL
+    Column(modifier, horizontalAlignment = if (t.alignClock) Alignment.CenterHorizontally else Alignment.Start) {
+        if (showDate && dateFirst) Text(date, dateLink, style = small, maxLines = 1)
+        when {
+            t.clockFace == ClockFace.DIAL -> {
+                AnalogDial(now, timeLink.size((timeSize.value * 1.42f).dp).semantics { contentDescription = time })
+                Spacer(Modifier.height(4.dp))
+            }
+            t.clockFace == ClockFace.SERIF -> Text(time, timeLink, maxLines = 1, style = face.copy(fontFamily = FontFamily.Serif))
+            t.clockFace == ClockFace.STACKED -> {
+                val digits = listOf(time.substringBefore(':').padStart(2, '0'), time.substringAfter(':'))
+                Column(timeLink, horizontalAlignment = Alignment.CenterHorizontally) {
+                    digits.forEachIndexed { index, part ->
+                        Text(part, maxLines = 1, style = face.copy(fontSize = timeSize * .79f, lineHeight = timeSize * .74f,
+                            color = if (index == 0) t.dateText else lerp(t.dateText, t.accent, .52f)))
+                    }
+                }
+            }
+            t.clockFace == ClockFace.SPLIT -> {
+                // Connected clock halves: the hour holds still when the minute rolls over.
+                Row(timeLink, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val half = timeSize.value * 1.55f
+                    listOf(time.substringBefore(':').padStart(2, '0'), time.substringAfter(':')).forEachIndexed { index, digits ->
+                        val first = index == 0
+                        val corner = (timeSize.value * .42f).dp
+                        val shape = if (first) RoundedCornerShape(corner, 10.dp, 10.dp, corner) else RoundedCornerShape(10.dp, corner, corner, 10.dp)
+                        Box(Modifier.size(half.dp, (timeSize.value * 1.07f).dp).clip(shape)
+                            .background(if (first) t.accent else t.card), contentAlignment = Alignment.Center) {
+                            AnimatedContent(digits, transitionSpec = {
+                                (slideInVertically(Motion.spatial()) { it / 2 } + fadeIn(Motion.effects())) togetherWith
+                                    (slideOutVertically { -it / 2 } + fadeOut(Motion.effects()))
+                            }, label = "clockRoll") { number ->
+                                Text(number, maxLines = 1, style = face.copy(color = if (first) t.onAccent else t.accent,
+                                    shadow = null, fontSize = timeSize * .88f, lineHeight = timeSize))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+            }
+            t.focus -> {
+                // A thin, widely spaced face: the clock reads like a display, not a poster.
+                Text(
+                    time, timeLink, maxLines = 1,
+                    style = face.copy(letterSpacing = (timeSize.value * .063f).sp, fontFeatureSettings = "tnum"),
+                )
+            }
+            t.glass -> {
+                val highlights = Brush.verticalGradient(listOf(t.dateText, t.dateText.copy(alpha = .86f), lerp(t.dateText, t.accent, .34f)))
+                Text(time, timeLink, style = face.copy(brush = highlights), maxLines = 1)
+            }
+            else -> Text(time, timeLink, style = face, maxLines = 1)
+        }
+        if (showDate && !dateFirst) Text(date, dateLink, style = small, maxLines = 1)
         events.firstOrNull { !it.allDay }?.let { e ->
             Text(
                 "${e.title} \u00b7 ${timeOf(context, e)}",
-                Modifier.clickable(interactionSource = null, indication = null) { links.open(openEvent(e)) }, style = small.copy(color = t.homeText.copy(alpha = 0.75f)), maxLines = 1,
+                Modifier.clickable(interactionSource = null, indication = null) { links.open(openEvent(e)) }, style = small.copy(color = t.dateText.copy(alpha = 0.90f)), maxLines = 1,
             )
         }
     }
 }
 
+@Composable
+private fun AnalogDial(now: LocalDateTime, modifier: Modifier) {
+    val t = LocalLab.current
+    Canvas(modifier.then(t.surface(CircleShape, t.card.copy(alpha = if (t.glass) .7f else .94f)))) {
+        val r = size.minDimension / 2f
+        fun point(turn: Float, length: Float): Offset {
+            val angle = turn * (Math.PI * 2).toFloat()
+            return center + Offset(sin(angle), -cos(angle)) * r * length
+        }
+        repeat(60) { mark ->
+            val major = mark % 5 == 0
+            val turn = mark / 60f
+            drawLine(if (major) t.text else t.textDim.copy(.5f), point(turn, if (major) .78f else .865f),
+                point(turn, .9f), if (major) .043f * r else .017f * r, StrokeCap.Round)
+        }
+        val hour = (now.hour % 12 + now.minute / 60f) / 12f
+        val minute = now.minute / 60f
+        drawLine(t.text, point(hour, -.08f), point(hour, .48f), .092f * r, StrokeCap.Round)
+        drawLine(t.text, point(minute, -.12f), point(minute, .69f), .061f * r, StrokeCap.Round)
+        drawCircle(t.accent, r * .085f)
+        drawCircle(t.card, r * .03f)
+    }
+}
+
 private fun calendarAt(ms: Long) = Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(ms.toString()).build())
+
+/** Uses only local information, including when the calendar has not been granted. */
+@Composable
+private fun DailyBrief(modifier: Modifier) {
+    val t = LocalLab.current
+    val links = LocalLinks.current
+    val context = LocalContext.current
+    val events by Lab.agenda.events.collectAsState()
+    val now = rememberMinute()
+    val charge = rememberCharge()
+    val event = events.firstOrNull { !it.allDay && it.end > System.currentTimeMillis() }
+    val heading = if (event != null) timeOf(context, event) else when (now.hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        else -> "Good evening"
+    }
+    val detail = event?.title ?: if (charge.charging) "Charging \u00b7 ${charge.percent}%" else "Battery ${charge.percent}%"
+    Tile(modifier, onClick = { links.open(if (event != null) openEvent(event) else calendarAt(System.currentTimeMillis())) }) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+            val compact = maxWidth < 185.dp
+            val showMark = maxHeight > 96.dp
+            @Composable fun Mark() {
+                Box(Modifier.size(34.dp).clip(CircleShape).background(t.accent), contentAlignment = Alignment.Center) {
+                    Icon(if (event != null) UiIcons.Calendar else UiIcons.Star, null, Modifier.size(19.dp), tint = t.onAccent)
+                }
+            }
+            @Composable fun Copy() {
+                Column {
+                    LabText(heading, size = 14, color = t.textDim, lines = 1)
+                    LabText(detail, size = 16, weight = FontWeight.SemiBold, lines = if (compact) 2 else 1)
+                }
+            }
+            if (compact) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { if (showMark) Mark(); Copy() }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Mark()
+                    Box(Modifier.weight(1f)) { Copy() }
+                    Icon(UiIcons.Forward, null, Modifier.size(21.dp), tint = t.textDim)
+                }
+            }
+        }
+    }
+}
 
 private fun openEvent(e: AgendaEvent) = Intent(Intent.ACTION_VIEW, Uri.withAppendedPath(CalendarContract.Events.CONTENT_URI, e.id.toString()))
     .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end)
@@ -247,10 +411,16 @@ private fun MusicWidget(modifier: Modifier) {
                     "next" -> UiIcons.Next
                     else -> if (a.media?.playing == true) UiIcons.Pause else UiIcons.Play
                 }
+                val emphasized = t.expressive && act.id == "toggle"
+                val source = remember { MutableInteractionSource() }
+                val down by source.collectIsPressedAsState()
+                val w by animateDpAsState(if (emphasized) (if (down) 58.dp else 50.dp) else 40.dp, Motion.spatialFast(), label = "transport")
+                val shape = pressShape(source, if (emphasized && a.media?.playing == true) 14.dp else 24.dp, 8.dp)
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = act.label) { IslandHub.performAction(a.id, act.id) },
+                    Modifier.size(w, 40.dp).clip(shape).background(if (emphasized) t.accent else Color.Transparent)
+                        .clickable(source, indication = androidx.compose.material3.ripple(), onClickLabel = act.label) { IslandHub.performAction(a.id, act.id) },
                     contentAlignment = Alignment.Center,
-                ) { Icon(icon, act.label, Modifier.size(26.dp), tint = t.text) }
+                ) { Icon(icon, act.label, Modifier.size(26.dp), tint = if (emphasized) t.onAccent else t.text) }
             }
         }
     }
@@ -283,13 +453,15 @@ private fun BatteryWidget(modifier: Modifier) {
     val links = LocalLinks.current
     val charge = rememberCharge()
     val color = if (charge.charging) t.good else if (charge.percent <= 15) t.danger else t.accent
+    val sweep by animateFloatAsState(charge.percent * 3.6f, Motion.effects(), label = "charge")
     Tile(modifier, onClick = { links.open(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(min(maxWidth, maxHeight))) {
                 val w = size.minDimension * 0.1f
                 val box = Size(size.width - w, size.height - w)
                 drawArc(t.text.copy(alpha = 0.14f), 0f, 360f, false, Offset(w / 2f, w / 2f), box, style = Stroke(w))
-                wavyArc(color, 3.6f * charge.percent, radius = box.minDimension / 2f, height = w * 0.22f, width = w * 0.8f)
+                if (t.expressive && charge.charging) wavyArc(color, sweep, radius = box.minDimension / 2f, height = w * 0.18f, width = w * 0.8f)
+                else drawArc(color, -90f, sweep, false, Offset(w / 2f, w / 2f), box, style = Stroke(w, cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 LabText("${charge.percent}%", size = 22, weight = FontWeight.Medium)
@@ -317,12 +489,110 @@ private fun DrawScope.wavyArc(color: Color, sweep: Float, radius: Float, height:
 }
 
 @Composable
+private fun SessionWidget(modifier: Modifier) {
+    val t = LocalLab.current
+    val timer = Lab.focusTimer
+    val session by timer.state.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var now by remember(session) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(session, lifecycle) {
+        if (session.running) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (session.remaining(now) > 0) {
+                now = SystemClock.elapsedRealtime()
+                val remaining = session.remaining(now)
+                if (remaining > 0) delay((remaining - 1L) % 1000L + 1L)
+            }
+            timer.sync()
+        }
+    }
+    val remaining = session.remaining(now)
+    Tile(modifier) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            val compact = maxWidth < 220.dp
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!compact) {
+                    Canvas(Modifier.size(34.dp)) {
+                        val w = 4.dp.toPx()
+                        drawCircle(t.cardHigh, center.x - w / 2, style = Stroke(w))
+                        drawArc(t.accent, -90f, remaining * 360f / session.length, false, Offset(w / 2f, w / 2f),
+                            Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
+                    }
+                    Spacer(Modifier.width(3.dp))
+                }
+                Column(Modifier.weight(1f).clip(t.chipShape).clickable(enabled = !session.active,
+                    onClickLabel = "Change duration", onClick = timer::nextLength).padding(horizontal = 4.dp)) {
+                    if (!compact) LabText(if (!session.active) "Tap to set length" else if (session.running) "Focus" else "Paused",
+                        size = 12, color = t.textDim, lines = 1)
+                    LabText(if (!session.active) "${session.minutes} min" else IslandFormat.clock(remaining + 999),
+                        size = if (compact) 15 else 19, lines = 1, weight = FontWeight.SemiBold)
+                }
+                Box(Modifier.size(if (compact) 34.dp else 42.dp).clip(CircleShape).background(t.accent).clickable(onClick = timer::toggle),
+                    contentAlignment = Alignment.Center) {
+                    Icon(if (session.running) UiIcons.Pause else UiIcons.Play,
+                        if (session.running) "Pause focus" else if (session.active) "Resume focus" else "Start focus", tint = t.onAccent)
+                }
+                if (session.active) RoundButton(UiIcons.Close, "End focus", timer::reset)
+            }
+        }
+    }
+}
+
+private data class QuickAction(val icon: ImageVector, val label: String, val run: () -> Unit)
+
+@Composable
+private fun ControlsWidget(modifier: Modifier) {
+    val t = LocalLab.current
+    val context = LocalContext.current
+    val torch by Torch.on.collectAsState()
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    val actions = remember(context) {
+        listOf(
+            QuickAction(UiIcons.Torch, "Flashlight") { if (!Torch.toggle()) say("The flashlight isn't available right now") },
+            QuickAction(UiIcons.Bell, "Shade") { if (!SystemActions.openNotifications(context)) say("Android did not open notifications") },
+            QuickAction(UiIcons.Lock, "Lock") { if (!SystemActions.lockScreen()) say("Enable accessibility to lock the screen") },
+            QuickAction(UiIcons.Tune, "Settings") { if (!SystemActions.openQuickSettings(context)) say("Android did not open quick settings") },
+        )
+    }
+    Tile(modifier) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            val labels = maxWidth >= 226.dp && maxHeight >= 67.dp
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                actions.forEach { (icon, label, run) ->
+                    val lit = icon == UiIcons.Torch && torch
+                    val source = remember { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val corner by animateDpAsState(if (pressed) 8.dp else if (lit || t.focus) 14.dp else 24.dp, Motion.spatialFast(), label = "quick")
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            .clickable(interactionSource = source, indication = androidx.compose.material3.ripple(), onClickLabel = label, onClick = run),
+                    ) {
+                        Box(
+                            Modifier.size(44.dp).clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(if (lit) t.accent else t.cardHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(icon, label, Modifier.size(21.dp), tint = if (lit) t.onAccent else t.text)
+                        }
+                        if (labels) LabText(label, size = 10, color = t.textDim, lines = 1, align = TextAlign.Center)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SearchWidget(modifier: Modifier) {
     val t = LocalLab.current
     val links = LocalLinks.current
     Box(modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.fillMaxWidth().height(54.dp).clip(CircleShape).background(t.card.copy(alpha = 0.88f)).clickable { links.search() }.padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth().height(54.dp).then(t.surface(CircleShape, t.card.copy(alpha = if (t.glass) .64f else .9f))).clickable { links.search() }.padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start,
         ) {
             Icon(UiIcons.Search, null, Modifier.size(22.dp), tint = t.textDim)

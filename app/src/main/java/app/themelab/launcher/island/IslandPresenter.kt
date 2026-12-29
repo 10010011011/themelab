@@ -15,7 +15,11 @@ object IslandChips {
     /** Right of the camera when one activity is shown: its live value. */
     fun trailing(a: IslandActivity, nowMs: Long): ChipSpec {
         val clock = a.clock
+        val style = IslandStyle.of(a)
         return when {
+            style.trail == Trail.WAVE -> ChipSpec(wave = true)
+            style.trail == Trail.CAPSULE -> ChipSpec(chars = style.value.length + 2)
+            style.trail == Trail.BATTERY -> ChipSpec(chars = style.value.length + 4)
             a.kind == IslandKind.MEDIA -> ChipSpec(wave = true)
             clock != null -> ChipSpec(chars = IslandFormat.clockChars(clock.valueMs(nowMs)))
             a.compactText.isNotEmpty() -> ChipSpec(chars = min(a.compactText.length, IslandMetrics.MAX_CHARS))
@@ -25,7 +29,7 @@ object IslandChips {
     }
 
     /** Left of the camera when one activity is shown: its icon. */
-    fun leading(@Suppress("UNUSED_PARAMETER") a: IslandActivity): ChipSpec = ChipSpec(icon = true)
+    fun leading(a: IslandActivity): ChipSpec = if (a.id == SystemEvents.CHARGING_ID) ChipSpec(chars = a.title.length) else ChipSpec(icon = true)
 
     /** With two activities each side shows an icon and, when there is one, its live value. */
     fun pair(a: IslandActivity, nowMs: Long): ChipSpec {
@@ -45,7 +49,17 @@ data class Presentation(
     val focused: IslandActivity?,
     val focusIndex: Int,
     val count: Int,
+    val bubbleLeft: Boolean = false,
 ) {
+    val split get() = kind == PresentationKind.COLLAPSED && count >= 2
+    val bubbleW get() = if (split) heightDp else 0f
+    val bubbleSpace get() = if (split) bubbleW + IslandPresenter.BUBBLE_GAP else 0f
+
+    fun compactAt(xDp: Float): IslandActivity? {
+        val secondary = split && if (bubbleLeft) xDp <= bubbleSpace else xDp >= widthDp - bubbleSpace
+        return if (secondary) compact.right else compact.left
+    }
+
     companion object {
         val NONE = Presentation(PresentationKind.NONE, 0f, 0f, 0f, CompactSlots(null, null, 0), null, null, 0, 0)
     }
@@ -58,6 +72,7 @@ object IslandPresenter {
     const val SYSTEM_ALERT_BODY_DP = 40f
     const val SYSTEM_ALERT_WIDTH_DP = 260f
     const val DOTS_ROW_DP = 14f
+    const val BUBBLE_GAP = 5f
 
     /** Room on each side of the camera for "Tue 22" and "100%". */
     const val IDLE_CHARS = 6
@@ -65,6 +80,20 @@ object IslandPresenter {
     /** Width of the pill at rest: the camera clearance plus a margin on each side, or the width set in the editor (never narrower than the clearance). */
     fun restingWidthDp(layout: IslandLayout, s: IslandSettings): Float =
         if (s.pillW > 0) max(s.pillW.toFloat(), layout.gapDp) else layout.gapDp + 2 * IDLE_SIDE_DP
+
+    private val LIVE_KINDS = setOf(
+        IslandKind.MEDIA, IslandKind.TIMER, IslandKind.ALARM, IslandKind.CALL, IslandKind.NAVIGATION, IslandKind.LIVE,
+    )
+
+    /**
+     * The long pill, where the camera sits in the middle and no width of the person's own is set. Quiet markers and
+     * connected earbuds stay short: they can be there for hours and would hide the status icons all that time.
+     */
+    private fun longWidthDp(a: IslandActivity, alert: Boolean, split: Boolean, layout: IslandLayout, s: IslandSettings, screen: Float): Float {
+        val live = alert || a.kind in LIVE_KINDS || a.id == SystemEvents.MIC_ID
+        if (!s.wideLive || !live || s.pillW > 0 || abs(layout.centerShiftDp) > screen * 0.05f) return 0f
+        return if (split) min(screen * 0.46f, 196f) else min(screen * 0.56f, 236f)
+    }
 
     fun present(
         ui: IslandUiState,
@@ -77,7 +106,8 @@ object IslandPresenter {
     ): Presentation {
         val shown = ui.activities.filter { IslandStack.allowed(it, s) }
         val ordered = IslandStack.ordered(shown)
-        val alert = IslandStack.alert(shown)
+        // An arriving banner must not dispose an open reply field, player or slider.
+        val alert = if (ui.mode == IslandMode.EXPANDED && ordered.isNotEmpty()) null else IslandStack.alert(shown)
         val compact = IslandStack.compact(ordered)
         val focusIndex = IslandStack.clampFocus(ui.focus, ordered.size)
         val focused = ordered.getOrNull(focusIndex)
@@ -112,19 +142,33 @@ object IslandPresenter {
             }
             PresentationKind.COLLAPSED -> {
                 val left = compact.left
-                val right = compact.right
                 val two = ordered.size >= 2
-                val l = if (left == null) ChipSpec() else if (two) IslandChips.pair(left, nowMs) else IslandChips.leading(left)
-                val r = if (right == null) ChipSpec() else if (two) IslandChips.pair(right, nowMs) else IslandChips.trailing(right, nowMs)
-                // Never narrower than the width set in the editor; content can make it wider.
-                val w = max(layout.gapDp + 2 * max(chipW(l), chipW(r)), if (s.pillW > 0) restingWidthDp(layout, s) else 0f)
-                base(w, pillH, shifted(w))
+                val l = IslandChips.leading(left!!)
+                val r = IslandChips.trailing(left, nowMs)
+                val main = maxOf(
+                    layout.gapDp + 2 * max(chipW(l), chipW(r)), if (s.pillW > 0) restingWidthDp(layout, s) else 0f,
+                    longWidthDp(left, false, two, layout, s, screenWidthDp),
+                )
+                val extra = if (two) pillH + BUBBLE_GAP else 0f
+                val w = min(screenWidthDp - 8f, main + extra)
+                // Keep the camera in the main piece. A right-edge punch hole has room only on its left.
+                // Prefer the chosen side, but never let the split cross an edge-mounted lens.
+                val clearance = (screenWidthDp - layout.gapDp) / 2f - extra - 8f
+                val flip = two && (layout.centerShiftDp > clearance ||
+                    (s.bubbleSide == Side.LEFT && layout.centerShiftDp >= -clearance))
+                val center = layout.centerShiftDp + if (flip) -extra / 2 else extra / 2
+                base(w, pillH, IslandGeometry.clampCenterShift(center, w, screenWidthDp)).copy(bubbleLeft = flip)
             }
             PresentationKind.ALERT -> {
                 val a = alert!!
                 val rich = a.kind == IslandKind.MESSAGE || a.kind == IslandKind.NOTIFICATION
                 val card = IslandGeometry.expandedWidthDp(screenWidthDp, s.scale, s.cardW)
-                if (rich) {
+                val style = IslandStyle.of(a)
+                if (style.slim) {
+                    val side = max(chipW(ChipSpec(icon = true, chars = style.label.length)), chipW(IslandChips.trailing(a, nowMs)))
+                    val w = min(card, maxOf(restingWidthDp(layout, s), layout.gapDp + 2 * side, longWidthDp(a, true, false, layout, s, screenWidthDp)))
+                    base(w, pillH, shifted(w))
+                } else if (rich) {
                     base(card, pillH + IslandGeometry.alertBodyDp(a) + s.cardExtraH, 0f)
                 } else {
                     val side = max(chipW(ChipSpec(icon = true)), chipW(IslandChips.trailing(a, nowMs)))

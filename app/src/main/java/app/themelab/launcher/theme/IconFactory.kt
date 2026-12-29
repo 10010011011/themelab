@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -21,6 +22,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.Xml
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.graphics.ColorUtils
 import app.themelab.launcher.logic.HomeConfig
 import org.xmlpull.v1.XmlPullParser
 import kotlin.math.abs
@@ -40,7 +42,9 @@ data class IconStyle(
 ) {
     companion object {
         fun of(c: HomeConfig, t: ThemeSpec) = IconStyle(
-            IconShape.of(c.iconShape) ?: t.icons.shape, IconLook.of(c.iconLook) ?: t.icons.look, t.icons.fg, t.icons.bg, c.iconPack,
+            IconShape.of(c.iconShape) ?: t.icons.shape, IconLook.of(c.iconLook) ?: t.icons.look,
+            if (c.accent == 0) t.icons.fg else ColorUtils.blendARGB(c.accent, Color.BLACK, .62f),
+            if (c.accent == 0) t.icons.bg else ColorUtils.blendARGB(c.accent, Color.WHITE, .74f), c.iconPack,
         )
     }
 }
@@ -49,10 +53,27 @@ data class IconStyle(
 object IconFactory {
     private const val LEGACY_SCALE = 0.68f
 
-    fun render(d: Drawable, style: IconStyle, px: Int): Bitmap = when {
-        d is AdaptiveIconDrawable -> cut(if (style.look == IconLook.MONO) mono(d, style, px) else full(d, px), outline(d, style.shape, px), px)
-        style.shape == IconShape.SYSTEM && style.look == IconLook.ORIGINAL -> d.toBitmap(px, px)
-        else -> cut(plate(d, style, px), outline(null, style.shape, px), px)
+    fun render(d: Drawable, style: IconStyle, px: Int): Bitmap {
+        if (d !is AdaptiveIconDrawable && style.shape == IconShape.SYSTEM && style.look == IconLook.ORIGINAL) return d.toBitmap(px, px)
+        val path = outline(d as? AdaptiveIconDrawable, style.shape, px)
+        val contents = when {
+            d !is AdaptiveIconDrawable -> plate(d, style, px)
+            style.look == IconLook.MONO -> mono(d, style, px)
+            else -> full(d, px)
+        }
+        // Bake the specular edge and inner light into the cached image, not the scrolling workspace.
+        if (style.look == IconLook.GLASS) {
+            val canvas = Canvas(contents)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val size = px.toFloat()
+            paint.shader = LinearGradient(0f, 0f, 0f, size, intArrayOf(0x58FFFFFF, 0x05FFFFFF, 0x24001642), null, Shader.TileMode.CLAMP)
+            canvas.drawPath(path, paint)
+            paint.shader = LinearGradient(0f, 0f, size * .32f, size, intArrayOf(0xDFFFFFFF.toInt(), 0x20FFFFFF, 0xA0FFFFFF.toInt()), null, Shader.TileMode.CLAMP)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = size * .068f
+            canvas.drawPath(path, paint)
+        }
+        return cut(contents, path, px)
     }
 
     /** The layers of an adaptive icon are larger than what is seen of them: a quarter more on every side. */

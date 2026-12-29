@@ -217,7 +217,7 @@ fun DockBar(
     val plate = env.config.dockBackground && (items.isNotEmpty() || drag.dragging)
     BoxWithConstraints(
         modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).height(height)
-            .then(if (plate) Modifier.clip(t.dockShape).background(t.dock) else Modifier)
+            .then(if (plate) t.surface(t.dockShape, t.dock) else Modifier)
             .onGloballyPositioned {
                 val p = it.positionInRoot()
                 drag.dock = Area(p.x, p.y, p.x + it.size.width, p.y + it.size.height)

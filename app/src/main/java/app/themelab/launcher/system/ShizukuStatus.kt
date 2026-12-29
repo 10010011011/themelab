@@ -47,6 +47,9 @@ object ShizukuCommands {
     /** Lets the app keep running in the background (the island is often stopped by battery saving otherwise). */
     fun keepAlive(pkg: String) = listOf("cmd", "deviceidle", "whitelist", "+$pkg")
 
+    /** Compiles the app's code ahead of time, so that it is not interpreted while it runs. */
+    fun compile(own: String) = listOf("cmd", "package", "compile", "-m", "speed", "-f", own)
+
     /** The scheduled alarms, to read when a running timer ends. */
     fun dumpAlarms() = listOf("dumpsys", "alarm")
 

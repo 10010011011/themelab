@@ -3,11 +3,12 @@ package app.themelab.launcher.island
 import java.util.Locale
 
 enum class Glyph { BOLT, NOTE, TIMER, PHONE, BELL, PLAY, PAUSE, NEXT, PREV, STOP, DOT, MESSAGE, NAV, CLOSE, CHECK, PLUS, HANGUP,
-    WIFI, BLUETOOTH, HEADPHONES, MIC, TORCH, MOON, PLANE, BATTERY, CALENDAR, SEND }
+    WIFI, BLUETOOTH, HEADPHONES, MIC, TORCH, MOON, PLANE, BATTERY, CALENDAR, SEND,
+    BELL_OFF, VOLUME, EARBUDS, HOTSPOT, LOCK }
 
 /** Higher priority wins the island. Calls beat everything. */
 enum class IslandKind(val priority: Int) {
-    CALL(70), ALARM(65), TIMER(60), NAVIGATION(55), LIVE(50), MEDIA(40), MESSAGE(35), NOTIFICATION(30), ACTIVE(25), SYSTEM(20), CHARGING(10)
+    CALL(70), ALARM(65), TIMER(60), NAVIGATION(55), LIVE(50), MEDIA(40), MESSAGE(35), NOTIFICATION(30), ACTIVE(25), SYSTEM(20), DEVICE(18), CHARGING(10)
 }
 
 enum class ActionStyle { NORMAL, POSITIVE, NEGATIVE }
@@ -91,6 +92,15 @@ data class IslandActivity(
 
 enum class IslandMode { COLLAPSED, EXPANDED, HIDDEN }
 
+enum class IslandTheme(val label: String, val radius: Int, val accent: Int) {
+    DEFAULT("Default", 38, 0xFFA888FF.toInt()), MATERIAL("Material 3 Expressive", 28, 0xFFFFA6BD.toInt()),
+    GLASS("Liquid Glass", 44, 0xFFB798FF.toInt()), ONEUI("One UI", 30, 0xFFFFB396.toInt()),
+    FOCUS("Focus", 16, 0xFFFF6B61.toInt()), AURORA("Aurora", 36, 0xFF5DFFCE.toInt()),
+}
+
+/** Which side of the main pill a second activity's detached circle sits on. */
+enum class Side { AUTO, LEFT, RIGHT }
+
 data class IslandUiState(
     val activities: List<IslandActivity> = emptyList(),
     val mode: IslandMode = IslandMode.COLLAPSED,
@@ -153,12 +163,29 @@ data class IslandSettings(
     val showActive: Boolean = true,
     /** A short pop-up when Wi-Fi, Bluetooth audio or headphones connect. */
     val showConnections: Boolean = true,
+    val keepDevices: Boolean = true,
+    val keepCharging: Boolean = true,
+    val showUnlock: Boolean = true,
+    val showRinger: Boolean = true,
+    val recentsTapHome: Boolean = true,
+    /** Running activities and alerts use a long pill with their halves at its ends. */
+    val wideLive: Boolean = true,
+    val islandTheme: IslandTheme = IslandTheme.DEFAULT,
+    /** Zero uses the activity's own colour. Status and warning colours are never overridden. */
+    val islandAccent: Int = 0,
+    val glassyIsland: Boolean = false,
     /** A quiet indicator while a camera or the microphone is in use. */
     val showCamera: Boolean = true,
     /** The flashlight while it is on, with a button to turn it off. */
     val showTorch: Boolean = true,
-    /** Do Not Disturb, battery saver and aeroplane mode, as a short pop-up when they change. */
+    /** Do Not Disturb, battery saver and aeroplane mode for as long as they are on. */
     val showModes: Boolean = true,
+    /** How long a short pop-up (a connection, a ringer change, low battery) stays. */
+    val alertMs: Int = 3500,
+    /** Which side of the main pill a second activity's detached circle sits on. */
+    val bubbleSide: Side = Side.AUTO,
+    /** Album art in the compact pill for music and video. */
+    val mediaArt: Boolean = true,
     /** A count-down to the next calendar event. */
     val showCalendar: Boolean = true,
     /** Answer messages from the open card. */

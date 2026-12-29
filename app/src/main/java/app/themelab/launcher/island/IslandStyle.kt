@@ -27,9 +27,10 @@ object IslandStyle {
     private val PLAIN = ActivityLook()
 
     fun of(a: IslandActivity): ActivityLook = when {
+        a.id == SystemEvents.CHARGING_ID -> ActivityLook(Trail.BATTERY, a.compactText, label = a.title)
         a.id == "battery" -> ActivityLook(Trail.BATTERY, a.compactText, slim = true, label = "Charging")
         a.id == "battery-low" -> ActivityLook(Trail.BATTERY, a.compactText, slim = true, label = "Low")
-        a.id == DeviceLogic.UNLOCK_ID -> ActivityLook(slim = true)
+        a.id == DeviceLogic.UNLOCK_ID || a.id == SystemEvents.RINGER_ID -> ActivityLook(slim = true)
         a.kind == IslandKind.CALL && !a.autoExpand -> ActivityLook(Trail.WAVE)
         a.id == SystemEvents.MIC_ID -> ActivityLook(waveLeft = true)
         a.kind == IslandKind.TIMER && a.accent == IslandColors.RED -> ActivityLook(waveLeft = true)

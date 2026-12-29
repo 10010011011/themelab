@@ -39,6 +39,8 @@ import app.themelab.launcher.system.DiscoverFeed
 import app.themelab.launcher.system.Perm
 import app.themelab.launcher.system.Permissions
 import app.themelab.launcher.system.ShizukuBridge
+import app.themelab.launcher.system.ShizukuCommands
+import app.themelab.launcher.system.ShizukuState
 import app.themelab.launcher.system.SystemActions
 import app.themelab.launcher.system.Torch
 import app.themelab.launcher.ui.FeedOverlay
@@ -101,7 +103,7 @@ class MainActivity : ComponentActivity() {
             val id = Lab.store.state.config.themeId
             val theme = remember(themes, id) { Lab.themes.byId(id) }
             val font = remember(theme) { Lab.themes.font(theme) }
-            ThemeLabTheme(theme, font) {
+            ThemeLabTheme(theme, font, Lab.store.state.config) {
                 val state by Lab.apps.state.collectAsStateWithLifecycle()
                 if (isDefault.value) {
                     HomeRoot(state, Lab.store, homeTick.intValue, actions)
@@ -111,6 +113,23 @@ class MainActivity : ComponentActivity() {
             }
         }
         welcome()
+        // Shizuku may start long after the home screen did.
+        lifecycleScope.launch { ShizukuBridge.state.collect { if (it == ShizukuState.READY) compileOnce() } }
+    }
+
+    private var compiling = false
+
+    /** An installed APK runs partly interpreted for days. With Shizuku it is compiled right away, once per version. */
+    private fun compileOnce() {
+        val prefs = getSharedPreferences("home", Context.MODE_PRIVATE)
+        if (compiling || prefs.getInt("compiled", 0) == BuildConfig.VERSION_CODE) return
+        compiling = true
+        val command = ShizukuCommands.compile(packageName)
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { ShizukuBridge.run(command) }
+            if (result.code == 0) prefs.edit().putInt("compiled", BuildConfig.VERSION_CODE).apply()
+            compiling = false
+        }
     }
 
     override fun onStart() {
@@ -149,6 +168,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isDefault.value = HomeRole.isDefault(this)
         Lab.pause.tick()
+        Lab.focusTimer.sync()
         Lab.agenda.refresh()
         ShizukuBridge.refresh()
         discover.onResume()
@@ -264,7 +284,18 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun wallpaper() {
-            start(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+            fun systemPicker() {
+                if (!start(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))) say("No wallpaper picker found")
+            }
+            if (Lab.store.state.config.wallpaper.isEmpty()) return systemPicker()
+            android.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle("Use the Android wallpaper?")
+                .setMessage("This will replace the launcher image on your home screen. Photos and GIFs can be chosen in Theme and icons.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Use Android") { _, _ ->
+                    Lab.store.updateWithUndo { home -> home.copy(config = home.config.copy(wallpaper = "")) }
+                    systemPicker()
+                }.show()
         }
 
         override suspend fun shortcuts(app: AppInfo): List<AppShortcut> = Lab.shortcuts.of(app)

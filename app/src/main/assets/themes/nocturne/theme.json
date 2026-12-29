@@ -1,0 +1,16 @@
+{
+  "schema": 1, "id": "nocturne", "name": "Nocturne", "author": "ThemeLab",
+  "about": "A stacked midnight clock, cool glass and a starry lakeside sky.",
+  "preview": "preview.jpg", "wallpaper": "wallpaper.jpg",
+  "colors": {
+    "accent": "#ACAEFF", "onAccent": "#191544", "sheet": "#F6090820", "card": "#ED191837", "cardHigh": "#DD383663",
+    "homeText": "#F5F4FF", "text": "#EFF1FF", "textDim": "#C0BEE4", "dock": "#6B41388F", "folder": "#7F9586D3"
+  },
+  "shapes": { "card": 26, "chip": 30, "menu": 30, "folder": 21, "dock": 42, "widget": 30 },
+  "icons": { "shape": "squircle", "look": "glass", "fg": "#E5E2FF", "bg": "#201D50" },
+  "type": { "clockWeight": 660 },
+  "home": { "cols": 4, "rows": 6, "items": [
+    { "kind": "widget", "ref": "clock", "col": 0, "row": 0, "w": 4, "h": 2 },
+    { "kind": "widget", "ref": "session", "col": 0, "row": 3, "w": 4, "h": 1 }
+  ] }
+}

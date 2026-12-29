@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.CalendarContract
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import app.themelab.launcher.Lab
 import app.themelab.launcher.data.AgendaEvent
@@ -17,10 +18,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-/** Battery saver and aeroplane mode, each as a short pop-up when it changes. Do Not Disturb comes from the notification listener. */
+/** Seed the current modes, including when the service is restarted while the phone is offline. */
 class ModeSource(private val context: Context) {
+    private val active = mutableSetOf<SystemEvents.Mode>()
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
@@ -31,15 +35,21 @@ class ModeSource(private val context: Context) {
         }
     }
 
-    private fun post(mode: SystemEvents.Mode, on: Boolean) = IslandHub.post(SystemEvents.mode(mode, on))
+    private fun post(mode: SystemEvents.Mode, on: Boolean) {
+        if (on && active.add(mode)) IslandHub.post(SystemEvents.mode(mode, true))
+        if (!on && active.remove(mode)) IslandHub.remove(SystemEvents.MODE_PREFIX + mode.name)
+    }
 
     fun start() {
         val filter = IntentFilter(Intent.ACTION_AIRPLANE_MODE_CHANGED).apply { addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        post(SystemEvents.Mode.AIRPLANE, Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0)
+        post(SystemEvents.Mode.SAVER, context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true)
     }
 
     fun stop() {
         runCatching { context.unregisterReceiver(receiver) }
+        active.toList().forEach { post(it, false) }
     }
 }
 
@@ -49,7 +59,13 @@ class TorchSource : IslandHandler {
 
     fun start() {
         IslandHub.addHandler(this)
-        scope.launch { Torch.on.collect { on -> if (on) IslandHub.post(SystemEvents.torch()) else IslandHub.remove(SystemEvents.TORCH_ID) } }
+        scope.launch {
+            combine(Torch.on, Torch.level, Torch.maxLevel) { on, level, max ->
+                if (on) SystemEvents.torch(level, max) else null
+            }.distinctUntilChanged().collect { event ->
+                if (event != null) IslandHub.post(event) else IslandHub.remove(SystemEvents.TORCH_ID)
+            }
+        }
     }
 
     fun stop() {
@@ -58,10 +74,12 @@ class TorchSource : IslandHandler {
         IslandHub.remove(SystemEvents.TORCH_ID)
     }
 
-    override fun onAction(activityId: String, actionId: String): Boolean = activityId == SystemEvents.TORCH_ID && Torch.set(false)
-
-    /** A tap on the open card turns it off too: there is no app behind it. */
-    override fun onOpen(activity: IslandActivity): Boolean = activity.id == SystemEvents.TORCH_ID && Torch.set(false)
+    override fun onAction(activityId: String, actionId: String): Boolean {
+        if (activityId != SystemEvents.TORCH_ID) return false
+        if (actionId == "off") return Torch.set(false)
+        val target = SystemEvents.torchLevel(actionId, Torch.maxLevel.value) ?: return false
+        return Torch.setLevel(target)
+    }
 }
 
 /** What of the calendar belongs on the island. Pure. */
