@@ -13,7 +13,7 @@ import org.junit.Test
 
 class StudioPresetTest {
     private val original = HomeConfig(locked = true, themeId = "expressive", iconPack = "user.pack")
-    private val existing = IslandSettings(blocked = setOf("blocked.app"))
+    private val existing = IslandSettings(blocked = setOf("blocked.app"), recentsTapHome = false)
     private val json = """{"format":"themelab-studio-v1",
         "device":{"themeId":"liquid","wallpaper":"dusk","wallpaperMotion":true,"wallpaperDim":38,
             "appearance":"AUTO","clockScale":90,"clockWeight":740,"ink":"LIGHT","iconLook":"glass","accent":"#aa00ff"},

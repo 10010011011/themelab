@@ -71,7 +71,7 @@ class CollectionTest {
         val image = "data:image/gif;base64,aGVsbG8="
         val json = StudioPreset.encode(config, island, ThemeSpec.STOCK, image)
         for (privateKey in listOf("private.package", "enabled", "recentsTapHome", "wall-secret")) assertFalse(json.contains(privateKey))
-        val restored = StudioPreset.decode(json, HomeConfig(), IslandSettings())!!
+        val restored = StudioPreset.decode(json, HomeConfig(), IslandSettings(recentsTapHome = false))!!
         assertEquals(image, restored.image)
         assertEquals(config.copy(iconPack = "", wallpaper = "custom"), restored.device)
         assertEquals(island.copy(blocked = emptySet(), enabled = false, recentsTapHome = false), restored.island)
