@@ -3,8 +3,8 @@ package app.themelab.launcher.island
 /** One message of a messaging-style notification. */
 data class NotifMessage(val sender: String?, val text: String, val timeMs: Long)
 
-/** One button of a notification. [reply] is true for a button that takes typed text. */
-data class NotifButton(val index: Int, val title: String, val reply: Boolean = false)
+/** One button of a notification. [reply] is true for a button that takes typed text. [wear] means it came from WearableExtender. */
+data class NotifButton(val index: Int, val title: String, val reply: Boolean = false, val wear: Boolean = false)
 
 /** What the notification listener copies out of a StatusBarNotification, as plain values. */
 data class NotifSnapshot(
@@ -218,12 +218,13 @@ object NotifClassifier {
             if (!recent) return skip("not a new notification")
             if (!priority) gate(n)?.let { return skip(it) }
             if (title.isEmpty() && text.isEmpty()) return skip("empty notification")
+            val answer = n.buttons.firstOrNull { it.reply }?.takeIf { s.reply }
             val a = IslandActivity(
                 id = id, kind = IslandKind.NOTIFICATION, glyph = Glyph.BELL,
                 title = title.ifEmpty { n.appLabel }, subtitle = n.appLabel, body = text,
-                transientMs = OTHER_PEEK_MS, pkg = n.pkg,
+                transientMs = OTHER_PEEK_MS, pkg = n.pkg, reply = answer != null,
             )
-            return show(a, emptyMap(), "other|${a.title}|$text")
+            return show(a, answer?.let { mapOf("reply" to replyRoute(it)) }.orEmpty(), "other|${a.title}|$text")
         }
         return skip("not an island activity")
     }
@@ -345,6 +346,8 @@ object NotifClassifier {
         return show(a, routes, "live|$title|$text|$progress|$short")
     }
 
+    private fun replyRoute(b: NotifButton): String = if (b.wear) "reply:wear:${b.index}" else "reply:${b.index}"
+
     private fun message(n: NotifSnapshot, s: IslandSettings, id: String, title: String, text: String): Verdict {
         val last = n.messages.lastOrNull()
         val sender = last?.sender.orEmpty().trim()
@@ -364,6 +367,6 @@ object NotifClassifier {
             subtitle = n.appLabel, body = body, transientMs = MESSAGE_PEEK_MS, pkg = n.pkg,
             accent = IslandColors.GREEN, reply = answer != null,
         )
-        return show(a, answer?.let { mapOf("reply" to "reply:${it.index}") }.orEmpty(), "msg|${a.title}|$body|${last?.timeMs ?: n.postTimeMs}")
+        return show(a, answer?.let { mapOf("reply" to replyRoute(it)) }.orEmpty(), "msg|${a.title}|$body|${last?.timeMs ?: n.postTimeMs}")
     }
 }

@@ -190,6 +190,8 @@ data class IslandSettings(
     val showCalendar: Boolean = true,
     /** Answer messages from the open card. */
     val reply: Boolean = true,
+    /** Hide Android's duplicate floating heads-up notification pop-up while the island is active. */
+    val suppressHeadsUp: Boolean = true,
     /** Stay away while an app hides the status bar (games, videos). */
     val hideFullscreen: Boolean = true,
     /** Date and battery level on the pill at rest. */

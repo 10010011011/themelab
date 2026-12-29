@@ -86,8 +86,19 @@ internal object NotificationSnapshots {
         val messages = style?.messages.orEmpty().map { m ->
             NotifMessage(m.person?.name?.toString(), m.text?.toString().orEmpty(), m.timestamp)
         }
-        val buttons = n.actions.orEmpty().mapIndexed { i, a ->
-            NotifButton(i, a.title?.toString().orEmpty(), a.remoteInputs?.any { it.allowFreeFormInput } == true)
+        val baseButtons = n.actions.orEmpty().mapIndexed { i, a ->
+            NotifButton(i, a.title?.toString().orEmpty(), a.actionIntent != null && a.remoteInputs?.any { it.allowFreeFormInput } == true)
+        }
+        val buttons = if (baseButtons.any { it.reply }) {
+            baseButtons
+        } else {
+            val wearReply = runCatching {
+                Notification.WearableExtender(n).actions.mapIndexedNotNull { i, a ->
+                    val canReply = a.actionIntent != null && a.remoteInputs?.any { it.allowFreeFormInput } == true
+                    if (canReply) NotifButton(i, a.title?.toString().orEmpty(), reply = true, wear = true) else null
+                }
+            }.getOrDefault(emptyList())
+            baseButtons + wearReply
         }
         val flags = n.flags
         val ongoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0 || (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
@@ -211,6 +222,7 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
 
     override fun onListenerDisconnected() {
         IslandHub.setListenerConnected(false)
+        HeadsUpGuard.restore(applicationContext)
         stopSources()
         runCatching { NotificationListenerService.requestRebind(ComponentName(this, IslandNotificationListener::class.java)) }
         super.onListenerDisconnected()
@@ -395,17 +407,34 @@ class IslandNotificationListener : NotificationListenerService(), IslandHandler 
     /** Fills in the notification's own answer field, the way the notification shade does. */
     override fun onReply(activityId: String, text: String): Boolean {
         val e = entries[activityId] ?: return false
-        val index = e.routes["reply"]?.removePrefix("reply:")?.toIntOrNull() ?: return false
-        val action = e.notification.actions?.getOrNull(index) ?: return false
+        val route = e.routes["reply"] ?: return false
+        val action = when {
+            route.startsWith("reply:wear:") -> {
+                val idx = route.removePrefix("reply:wear:").toIntOrNull() ?: return false
+                runCatching { Notification.WearableExtender(e.notification).actions.getOrNull(idx) }.getOrNull()
+            }
+            route.startsWith("reply:") -> {
+                val idx = route.removePrefix("reply:").toIntOrNull() ?: return false
+                e.notification.actions?.getOrNull(idx)
+            }
+            else -> null
+        } ?: return false
         val inputs = action.remoteInputs ?: return false
-        val results = Bundle().apply { inputs.filter { it.allowFreeFormInput }.forEach { putCharSequence(it.resultKey, text) } }
+        val pi = action.actionIntent ?: return false
+        val freeForm = inputs.filter { it.allowFreeFormInput }
+        if (freeForm.isEmpty()) return false
+        val results = Bundle().apply { freeForm.forEach { putCharSequence(it.resultKey, text) } }
         val intent = Intent()
         RemoteInput.addResultsToIntent(inputs, intent, results)
+        RemoteInput.setResultsSource(intent, RemoteInput.SOURCE_FREE_FORM_INPUT)
         return try {
-            action.actionIntent.send(this, 0, intent)
+            pi.send(this, 0, intent)
             true
         } catch (e: PendingIntent.CanceledException) {
             IslandHub.log("reply failed: the app cancelled it")
+            false
+        } catch (e: Exception) {
+            IslandHub.log("reply failed: ${e.javaClass.simpleName}")
             false
         }
     }

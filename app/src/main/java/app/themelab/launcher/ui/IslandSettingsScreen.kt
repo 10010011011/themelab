@@ -36,6 +36,7 @@ import app.themelab.launcher.island.AnchorMode
 import app.themelab.launcher.island.AppRule
 import app.themelab.launcher.island.AppRules
 import app.themelab.launcher.island.ClockDumps
+import app.themelab.launcher.island.HeadsUpGuard
 import app.themelab.launcher.island.IslandHub
 import app.themelab.launcher.island.IslandSamples
 import app.themelab.launcher.island.IslandSettings
@@ -162,7 +163,30 @@ private fun Shows(s: IslandSettings, given: Set<Perm>, change: ((IslandSettings)
         SwitchRow("Messages pop up", s.popMessages, "Off: they only count in the marker, unless the app has priority.", enabled = s.showMessages) { v ->
             change { it.copy(popMessages = v) }
         }
-        SwitchRow("Reply from the island", s.reply, "Quick answers and a text field in an open message.", enabled = s.showMessages) { v -> change { it.copy(reply = v) } }
+        SwitchRow("Reply from the island", s.reply, "Quick answers and a text field right from a message.", enabled = s.showMessages) { v -> change { it.copy(reply = v) } }
+        val ctx = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val shizuku by ShizukuBridge.state.collectAsState()
+        val direct = remember(shizuku) { HeadsUpGuard.canWriteDirectly(ctx) }
+        val canHide = direct || shizuku == ShizukuState.READY
+        SwitchRow(
+            "Hide duplicate system pop-up",
+            s.suppressHeadsUp,
+            when {
+                canHide -> "Hides Android's floating pop-up while the island is on. Notifications stay in the shade."
+                else -> "Needs one-time permission via Shizuku or adb (pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS)."
+            },
+        ) { v ->
+            change { it.copy(suppressHeadsUp = v) }
+            if (v && !direct && shizuku == ShizukuState.READY) {
+                scope.launch(Dispatchers.IO) {
+                    ShizukuBridge.run(ShizukuCommands.grant(ctx.packageName, android.Manifest.permission.WRITE_SECURE_SETTINGS))
+                    withContext(Dispatchers.Main) {
+                        HeadsUpGuard.sync(ctx, s.enabled, true, IslandHub.listenerConnected.value, false)
+                    }
+                }
+            }
+        }
         SwitchRow("Marker for other notifications", s.showIndicator, "Only how many wait, never their text.") { v -> change { it.copy(showIndicator = v) } }
         SwitchRow("Show their text too", s.showOther) { v -> change { it.copy(showOther = v) } }
         SwitchRow("Apps at work", s.showActive, "A quiet chip while an app works in the background.") { v -> change { it.copy(showActive = v) } }

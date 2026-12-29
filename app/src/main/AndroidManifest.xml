@@ -28,6 +28,11 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Optional: granted once via Shizuku or adb to hide Android's duplicate heads-up pop-up while Dynamic Island shows it. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />

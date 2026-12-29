@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,9 +70,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -108,6 +115,8 @@ class IslandCallbacks(
     val onReply: (String, String) -> Unit,
     /** The text field of a message was opened or left, so the island needs or no longer needs the keyboard. */
     val onTyping: (String, Boolean) -> Unit,
+    /** Expands an arriving message alert directly into the reply text field with the keyboard open. */
+    val onStartReply: (IslandActivity) -> Unit = {},
 )
 
 private val Muted = Color(0xFF8E8E93)
@@ -184,6 +193,8 @@ fun IslandOverlay(
     calibrating: Boolean,
     look: ThemeIsland,
     cb: IslandCallbacks,
+    autoReplyId: String? = null,
+    onAutoReplyConsumed: () -> Unit = {},
 ) {
     if (p.kind == PresentationKind.NONE) return
     val scale = settings.scale / 100f
@@ -299,7 +310,7 @@ fun IslandOverlay(
                     .graphicsLayer { alpha = appear.value },
             ) {
                 CompositionLocalProvider(LocalCardRoom provides CardRoom(settings.cardSide.dp, settings.cardExtraH.dp), LocalIsland provides settings) {
-                    IslandContent(p, layout, scale, tick, settings.idleInfo && !calibrating, cb)
+                    IslandContent(p, layout, scale, tick, settings.idleInfo && !calibrating, cb, autoReplyId, onAutoReplyConsumed)
                 }
             }
         }
@@ -338,7 +349,16 @@ private fun swipe(p: Presentation, dx: Float, dy: Float, t: Float, cb: IslandCal
 }
 
 @Composable
-private fun IslandContent(p: Presentation, layout: IslandLayout, scale: Float, tick: Tick, idleInfo: Boolean, cb: IslandCallbacks) {
+private fun IslandContent(
+    p: Presentation,
+    layout: IslandLayout,
+    scale: Float,
+    tick: Tick,
+    idleInfo: Boolean,
+    cb: IslandCallbacks,
+    autoReplyId: String? = null,
+    onAutoReplyConsumed: () -> Unit = {},
+) {
     when (p.kind) {
         PresentationKind.DOT -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFE6E6E6)))
@@ -346,8 +366,8 @@ private fun IslandContent(p: Presentation, layout: IslandLayout, scale: Float, t
         PresentationKind.IDLE -> if (idleInfo) IdleInfo(layout, scale)
         PresentationKind.NONE -> Unit
         PresentationKind.COLLAPSED -> CompactRow(p, layout, scale, tick)
-        PresentationKind.ALERT -> AlertContent(p, layout, scale, tick)
-        PresentationKind.EXPANDED -> ExpandedContent(p, layout, scale, tick, cb)
+        PresentationKind.ALERT -> AlertContent(p, layout, scale, tick, cb)
+        PresentationKind.EXPANDED -> ExpandedContent(p, layout, scale, tick, cb, autoReplyId, onAutoReplyConsumed)
     }
 }
 
@@ -613,7 +633,7 @@ private fun BodyLines(text: String) {
 }
 
 @Composable
-private fun AlertContent(p: Presentation, layout: IslandLayout, scale: Float, tick: Tick) {
+private fun AlertContent(p: Presentation, layout: IslandLayout, scale: Float, tick: Tick, cb: IslandCallbacks) {
     val a = p.alert ?: return
     val rich = a.kind == IslandKind.MESSAGE || a.kind == IslandKind.NOTIFICATION
     val icon = (IslandMetrics.ICON_DP * scale).dp
@@ -653,6 +673,21 @@ private fun AlertContent(p: Presentation, layout: IslandLayout, scale: Float, ti
                     Line(a.title, 16f, FontWeight.SemiBold, Color.White, IslandMetrics.TITLE_H_DP)
                     if (a.body.isNotBlank()) BodyLines(a.body)
                 }
+                if (a.reply) {
+                    Spacer(Modifier.width(8.dp))
+                    PressBox(
+                        onClick = { cb.onStartReply(a) },
+                        modifier = Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(Color(IslandColors.BLUE).copy(alpha = 0.9f)),
+                    ) {
+                        BasicText(
+                            "Reply",
+                            Modifier.padding(horizontal = 12.dp),
+                            style = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
             }
         }
     } else {
@@ -681,7 +716,15 @@ private fun AlertContent(p: Presentation, layout: IslandLayout, scale: Float, ti
 }
 
 @Composable
-private fun ExpandedContent(p: Presentation, layout: IslandLayout, scale: Float, tick: Tick, cb: IslandCallbacks) {
+private fun ExpandedContent(
+    p: Presentation,
+    layout: IslandLayout,
+    scale: Float,
+    tick: Tick,
+    cb: IslandCallbacks,
+    autoReplyId: String? = null,
+    onAutoReplyConsumed: () -> Unit = {},
+) {
     val a = p.focused ?: return
     val inside = IslandPresenter.holeInsideCard(layout, p.widthDp)
     Column(Modifier.fillMaxSize()) {
@@ -697,7 +740,7 @@ private fun ExpandedContent(p: Presentation, layout: IslandLayout, scale: Float,
                 IslandKind.MEDIA -> MediaBody(a, tick, cb)
                 IslandKind.TIMER, IslandKind.ALARM -> TimerBody(a, tick, cb)
                 IslandKind.CALL -> CallBody(a, tick, cb)
-                else -> RichBody(a, cb)
+                else -> RichBody(a, cb, autoReplyId == a.id, onAutoReplyConsumed)
             }
         }
         if (p.count > 1) DotsRow(p.count, p.focusIndex)
@@ -910,7 +953,7 @@ private fun CallBody(a: IslandActivity, tick: Tick, cb: IslandCallbacks) {
 }
 
 @Composable
-private fun RichBody(a: IslandActivity, cb: IslandCallbacks) {
+private fun RichBody(a: IslandActivity, cb: IslandCallbacks, autoReply: Boolean = false, onAutoReplyConsumed: () -> Unit = {}) {
     val rowH = IslandGeometry.richTextRowDp(a)
     val color = accentOf(a)
     val progress = a.progress
@@ -950,7 +993,7 @@ private fun RichBody(a: IslandActivity, cb: IslandCallbacks) {
                 a.actions.take(3).forEach { act -> ActionButton(act, 40.dp) { cb.onAction(a.id, act.id) } }
             }
         }
-        if (a.reply) ReplyRows(a, cb)
+        if (a.reply) ReplyRows(a, cb, autoReply, onAutoReplyConsumed)
     }
 }
 
@@ -990,49 +1033,96 @@ private val QUICK_ANSWERS = listOf("\uD83D\uDC4D", "OK", "Thanks!", "On my way",
 
 /** Answers that need no keyboard, and a field for the ones that do. */
 @Composable
-private fun ReplyRows(a: IslandActivity, cb: IslandCallbacks) {
+private fun ReplyRows(a: IslandActivity, cb: IslandCallbacks, autoStart: Boolean = false, onAutoStartConsumed: () -> Unit = {}) {
     var text by remember(a.id) { mutableStateOf("") }
-    var typing by remember(a.id) { mutableStateOf(false) }
+    var typing by remember(a.id) { mutableStateOf(autoStart) }
     val focus = remember(a.id) { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val startTyping = {
+        if (!typing) typing = true
+        cb.onTyping(a.id, true)
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
+    }
+    val stopTyping = {
+        if (typing) {
+            keyboard?.hide()
+            typing = false
+            cb.onTyping(a.id, false)
+        }
+    }
     val send = { answer: String ->
         if (answer.isNotBlank()) {
-            if (typing) cb.onTyping(a.id, false)
-            cb.onReply(a.id, answer)
+            val trimmed = answer.trim()
+            text = ""
+            if (typing) {
+                keyboard?.hide()
+                typing = false
+                cb.onTyping(a.id, false)
+            }
+            cb.onReply(a.id, trimmed)
         }
     }
     DisposableEffect(a.id) { onDispose { if (typing) cb.onTyping(a.id, false) } }
+    LaunchedEffect(a.id, autoStart) {
+        if (autoStart) {
+            typing = true
+            cb.onTyping(a.id, true)
+            onAutoStartConsumed()
+        }
+    }
     LaunchedEffect(typing) {
         if (!typing) return@LaunchedEffect
-        // The window has to be able to take the keyboard before the field asks for it.
+        // The window has to clear FLAG_NOT_FOCUSABLE before the field can take the keyboard.
         delay(80)
         runCatching { focus.requestFocus() }
+        keyboard?.show()
+        delay(160)
+        if (typing) {
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
     }
     Column(Modifier.fillMaxWidth().height(IslandMetrics.REPLY_H_DP.dp), verticalArrangement = Arrangement.SpaceEvenly) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QUICK_ANSWERS.forEach { answer -> TextPill(IslandAction(answer, Glyph.DOT, answer, text = true), { send(answer) }) }
         }
         Row(
-            Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp)).background(Soft).padding(start = 16.dp, end = 4.dp),
+            Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Soft)
+                .pointerInput(a.id) { detectTapGestures { startTyping() } }
+                .padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (typing) {
                     BasicTextField(
-                        text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp), cursorBrush = SolidColor(Color.White),
+                        text,
+                        { text = it },
+                        Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focus)
+                            .onFocusChanged { st -> if (st.isFocused && typing) keyboard?.show() }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
+                                    stopTyping()
+                                    true
+                                } else false
+                            },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                        cursorBrush = SolidColor(Color.White),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions { send(text) },
+                        keyboardActions = KeyboardActions(onSend = { send(text) }),
                     )
                 }
                 if (text.isEmpty()) {
                     BasicText(
                         "Reply to ${a.title}",
-                        Modifier.fillMaxWidth().pointerInput(a.id) {
-                            detectTapGestures {
-                                typing = true
-                                cb.onTyping(a.id, true)
-                            }
-                        },
+                        Modifier.fillMaxWidth(),
                         style = TextStyle(color = Muted, fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }

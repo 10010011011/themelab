@@ -140,10 +140,12 @@ object ShizukuBridge {
         val on = run(ShizukuCommands.accessibilityOn())
         val allow = run(ShizukuCommands.allowListener(listener))
         val alive = run(ShizukuCommands.keepAlive(app.packageName))
+        val headsUp = run(ShizukuCommands.grant(app.packageName, android.Manifest.permission.WRITE_SECURE_SETTINGS))
         return listOf(
             if (put.code == 0 && on.code == 0) "Accessibility service: switched on" else "Accessibility service failed: " + put.out.ifEmpty { on.out },
             if (allow.code == 0) "Notification access: switched on" else "Notification access failed: " + allow.out,
             if (alive.code == 0) "Battery saving: ThemeLab is exempt" else "Battery exemption failed: " + alive.out,
+            if (headsUp.code == 0) "Duplicate pop-ups: allowed to hide" else "Duplicate pop-ups: needs permission",
         )
     }
 }

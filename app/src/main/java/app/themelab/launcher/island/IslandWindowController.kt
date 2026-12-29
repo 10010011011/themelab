@@ -13,8 +13,10 @@ import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -53,7 +55,13 @@ private data class ScreenInfo(
 )
 
 /** Everything the hub publishes that the window reacts to. */
-private data class HubState(val ui: IslandUiState, val settings: IslandSettings, val calibrating: Boolean, val editing: Boolean)
+private data class HubState(
+    val ui: IslandUiState,
+    val settings: IslandSettings,
+    val calibrating: Boolean,
+    val editing: Boolean,
+    val listenerConnected: Boolean,
+)
 
 /**
  * Owns the island's overlay window. The window hugs the pill: it grows at once when the island
@@ -63,6 +71,7 @@ class IslandWindowController(private val service: AccessibilityService) {
 
     private val wm = service.getSystemService(WindowManager::class.java)
     private val keyguard = service.getSystemService(KeyguardManager::class.java)
+    private val imm = service.getSystemService(InputMethodManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val owner = OverlayLifecycleOwner()
@@ -81,17 +90,33 @@ class IslandWindowController(private val service: AccessibilityService) {
     private var lastCalibrating = false
     private var lastInfo = ""
     private var lastEditing = false
+    private var lastListenerConnected = false
     private var editor: ComposeView? = null
     private var skipDismiss: String? = null
+    private var typingActive = false
+    private var typingId: String? = null
 
     private var presentation by mutableStateOf(Presentation.NONE)
     private var layout by mutableStateOf(IslandGeometry.layout(null, 1080, 2.75f, IslandSettings()))
     private var settingsState by mutableStateOf(IslandSettings())
     private var calibrating by mutableStateOf(false)
     private var look by mutableStateOf(ThemeIsland())
+    private var autoReplyId by mutableStateOf<String?>(null)
 
     /** The app in front hides the status bar: a game or a video. */
     private var fullscreen = false
+
+    private val windowFocusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+        if (hasFocus && typingActive) showKeyboardSoon()
+    }
+
+    private val showKeyboardRunnable = Runnable {
+        val v = view ?: return@Runnable
+        if (!typingActive) return@Runnable
+        val target = v.findFocus() ?: v
+        target.requestFocus()
+        imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -113,7 +138,14 @@ class IslandWindowController(private val service: AccessibilityService) {
         onReply = { id, text -> if (!IslandHub.reply(id, text)) IslandHub.log("the answer could not be sent") },
         onTyping = { id, on ->
             IslandHub.hold(id, on)
-            setTyping(on)
+            setTyping(on, id)
+        },
+        onStartReply = { a ->
+            skipDismiss = a.id
+            autoReplyId = a.id
+            IslandHub.expand(a)
+            IslandHub.hold(a.id, true)
+            setTyping(true, a.id)
         },
     )
 
@@ -121,12 +153,15 @@ class IslandWindowController(private val service: AccessibilityService) {
         IslandHub.init(service)
         owner.start()
         val cv = ComposeView(service).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
             setViewTreeLifecycleOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             // A tap anywhere outside the window closes an open card.
             setOnTouchListener { _, e ->
                 if (e.actionMasked == MotionEvent.ACTION_OUTSIDE && lastUi.mode == IslandMode.EXPANDED) {
+                    setTyping(false)
                     IslandHub.setMode(IslandMode.COLLAPSED)
                 }
                 false
@@ -139,7 +174,14 @@ class IslandWindowController(private val service: AccessibilityService) {
                 }
                 insets
             }
-            setContent { IslandOverlay(presentation, settingsState, layout, calibrating, look, callbacks) }
+            viewTreeObserver.addOnWindowFocusChangeListener(windowFocusListener)
+            setContent {
+                IslandOverlay(
+                    presentation, settingsState, layout, calibrating, look, callbacks,
+                    autoReplyId = autoReplyId,
+                    onAutoReplyConsumed = { autoReplyId = null },
+                )
+            }
         }
         val lp = WindowManager.LayoutParams(
             1,
@@ -177,14 +219,21 @@ class IslandWindowController(private val service: AccessibilityService) {
         // A stale "editing" flag from an earlier run must not open the editor by itself.
         IslandHub.setEditing(false)
         job = scope.launch {
-            combine(IslandHub.ui, IslandHub.settings, IslandHub.calibrating, IslandHub.editing) { ui, s, cal, ed ->
-                HubState(ui, s, cal, ed)
+            combine(
+                IslandHub.ui,
+                IslandHub.settings,
+                IslandHub.calibrating,
+                IslandHub.editing,
+                IslandHub.listenerConnected,
+            ) { ui, s, cal, ed, connected ->
+                HubState(ui, s, cal, ed, connected)
             }.collect { st ->
                 handler.post {
                     lastUi = st.ui
                     lastSettings = st.settings
                     lastCalibrating = st.calibrating
                     lastEditing = st.editing
+                    lastListenerConnected = st.listenerConnected
                     recompute()
                 }
             }
@@ -205,8 +254,13 @@ class IslandWindowController(private val service: AccessibilityService) {
         demo.stop()
         IslandHub.removeHandler(demo)
         handler.removeCallbacksAndMessages(null)
+        setTyping(false)
+        HeadsUpGuard.restore(service)
         hideEditor()
-        view?.let { runCatching { wm.removeViewImmediate(it) } }
+        view?.let {
+            runCatching { it.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocusListener) }
+            runCatching { wm.removeViewImmediate(it) }
+        }
         view = null
         params = null
         settle = null
@@ -249,13 +303,20 @@ class IslandWindowController(private val service: AccessibilityService) {
         val screen = readScreen()
         val locked = keyguard?.isKeyguardLocked == true
         val visible = s.enabled && !screen.landscape && !locked && !lastEditing && !(s.hideFullscreen && fullscreen)
-        if (lastUi.mode != IslandMode.EXPANDED) setTyping(false)
+        if (lastUi.mode != IslandMode.EXPANDED) {
+            setTyping(false)
+            autoReplyId = null
+        }
         if (s.enabled && s.demo) demo.start(service.packageName) else demo.stop()
+        HeadsUpGuard.sync(service, s.enabled, s.suppressHeadsUp, lastListenerConnected, fullscreen)
 
         val lay = IslandGeometry.layout(screen.cutout, screen.widthPx, screen.density, s, screen.exact)
         val p = IslandPresenter.present(
             lastUi, s, lay, screen.widthPx / screen.density, visible, System.currentTimeMillis(), lastCalibrating,
         )
+        if (typingActive && (p.kind != PresentationKind.EXPANDED || (typingId != null && p.focused?.id != typingId))) {
+            setTyping(false)
+        }
         val info = describe(screen, lay, s)
         if (info != lastInfo) {
             lastInfo = info
@@ -271,20 +332,40 @@ class IslandWindowController(private val service: AccessibilityService) {
         syncEditor(screen)
     }
 
+    private fun showKeyboardSoon() {
+        handler.removeCallbacks(showKeyboardRunnable)
+        handler.postDelayed(showKeyboardRunnable, 60L)
+        handler.postDelayed(showKeyboardRunnable, 220L)
+    }
+
     /** The island never takes the keyboard from the app below, except while an answer is being typed. */
-    private fun setTyping(on: Boolean) {
+    private fun setTyping(on: Boolean, id: String? = null) {
+        typingActive = on
+        typingId = if (on) id else null
+        if (!on) handler.removeCallbacks(showKeyboardRunnable)
         val lp = params ?: return
         val v = view ?: return
-        val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        val flags = if (on) lp.flags and flag.inv() else lp.flags or flag
-        if (flags == lp.flags) return
-        lp.flags = flags
-        lp.softInputMode = if (on) {
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-        } else {
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        if (!on) {
+            runCatching { imm?.hideSoftInputFromWindow(v.windowToken, 0) }
+            v.clearFocus()
         }
-        runCatching { wm.updateViewLayout(v, lp) }.onFailure { Log.w(TAG, "keyboard focus failed", it) }
+        val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val altFlag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        val flags = if (on) lp.flags and flag.inv() and altFlag.inv() else lp.flags or flag
+        val softMode = if (on) {
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        } else {
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        }
+        if (flags != lp.flags || lp.softInputMode != softMode) {
+            lp.flags = flags
+            lp.softInputMode = softMode
+            runCatching { wm.updateViewLayout(v, lp) }.onFailure { Log.w(TAG, "keyboard focus failed", it) }
+        }
+        if (on) {
+            v.requestFocus()
+            showKeyboardSoon()
+        }
     }
 
     private fun describe(screen: ScreenInfo, lay: IslandLayout, s: IslandSettings): String {

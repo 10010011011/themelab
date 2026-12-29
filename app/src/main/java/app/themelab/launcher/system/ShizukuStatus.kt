@@ -44,6 +44,9 @@ object ShizukuCommands {
 
     fun allowListener(component: String) = listOf("cmd", "notification", "allow_listener", component)
 
+    /** Hides or restores Android's floating heads-up notification pop-ups (notifications stay in the shade). */
+    fun setHeadsUp(enabled: Boolean) = listOf("settings", "put", "global", "heads_up_notifications_enabled", if (enabled) "1" else "0")
+
     /** Lets the app keep running in the background (the island is often stopped by battery saving otherwise). */
     fun keepAlive(pkg: String) = listOf("cmd", "deviceidle", "whitelist", "+$pkg")
 
