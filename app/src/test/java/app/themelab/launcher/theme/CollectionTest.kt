@@ -31,7 +31,7 @@ class CollectionTest {
             }
             File(pack, spec.wallpaper!!).readBytes().contentHashCode()
         }
-        assertEquals(12, ThemeSpec.baseIds.size)
+        assertEquals(13, ThemeSpec.baseIds.size)
         assertEquals(packs.size, packs.distinct().size)
     }
 

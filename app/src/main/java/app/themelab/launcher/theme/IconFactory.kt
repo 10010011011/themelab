@@ -14,6 +14,8 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -24,6 +26,7 @@ import android.util.Xml
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.ColorUtils
 import app.themelab.launcher.logic.HomeConfig
+import app.themelab.launcher.logic.PlateRule
 import org.xmlpull.v1.XmlPullParser
 import kotlin.math.abs
 import kotlin.math.cos
@@ -43,8 +46,9 @@ data class IconStyle(
     companion object {
         fun of(c: HomeConfig, t: ThemeSpec) = IconStyle(
             IconShape.of(c.iconShape) ?: t.icons.shape, IconLook.of(c.iconLook) ?: t.icons.look,
-            if (c.accent == 0) t.icons.fg else ColorUtils.blendARGB(c.accent, Color.BLACK, .62f),
-            if (c.accent == 0) t.icons.bg else ColorUtils.blendARGB(c.accent, Color.WHITE, .74f), c.iconPack,
+            // The dark disc keeps the theme's own colours whatever the accent is.
+            if (c.accent == 0 || IconLook.of(c.iconLook) == IconLook.PLATE || c.iconLook.isEmpty() && t.icons.look == IconLook.PLATE) t.icons.fg else ColorUtils.blendARGB(c.accent, Color.BLACK, .62f),
+            if (c.accent == 0 || IconLook.of(c.iconLook) == IconLook.PLATE || c.iconLook.isEmpty() && t.icons.look == IconLook.PLATE) t.icons.bg else ColorUtils.blendARGB(c.accent, Color.WHITE, .74f), c.iconPack,
         )
     }
 }
@@ -59,6 +63,7 @@ object IconFactory {
         val contents = when {
             d !is AdaptiveIconDrawable -> plate(d, style, px)
             style.look == IconLook.MONO -> mono(d, style, px)
+            style.look == IconLook.PLATE -> disc(d, style, px)
             else -> full(d, px)
         }
         // Bake the specular edge and inner light into the cached image, not the scrolling workspace.
@@ -106,11 +111,40 @@ object IconFactory {
         }
     }
 
+    /** The glyph on a dark disc; [PlateRule] says from the two layers which colour it takes. */
+    private fun disc(d: AdaptiveIconDrawable, style: IconStyle, px: Int): Bitmap {
+        val back = layer(px) { c, r -> d.background?.let { it.bounds = r; it.draw(c) } }
+        val front = layer(px) { c, r -> d.foreground?.let { it.bounds = r; it.draw(c) } }
+        fun measured(b: Bitmap) = PlateRule.measure(IntArray(px * px).also { b.getPixels(it, 0, px, 0, 0, px, px) })
+        val pick = PlateRule.pick(measured(back), measured(front), style.fg)
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.drawColor(style.bg)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        when (pick.mode) {
+            PlateRule.Mode.WHOLE -> c.drawBitmap(back, 0f, 0f, paint)
+            PlateRule.Mode.SHADE -> paint.colorFilter = shaded(pick.color, style.bg)
+            PlateRule.Mode.FLAT -> paint.colorFilter = PorterDuffColorFilter(pick.color, PorterDuff.Mode.SRC_IN)
+            PlateRule.Mode.KEEP -> Unit
+        }
+        c.drawBitmap(front, 0f, 0f, paint)
+        return out
+    }
+
+    /** White becomes [tint], black becomes the disc's own colour, so dark details of a glyph survive. */
+    private fun shaded(tint: Int, disc: Int): ColorMatrixColorFilter {
+        fun row(to: Int, from: Int) =
+            floatArrayOf(0.299f * (to - from) / 255f, 0.587f * (to - from) / 255f, 0.114f * (to - from) / 255f, 0f, from.toFloat())
+        val matrix = row(Color.red(tint), Color.red(disc)) + row(Color.green(tint), Color.green(disc)) +
+            row(Color.blue(tint), Color.blue(disc)) + floatArrayOf(0f, 0f, 0f, 1f, 0f)
+        return ColorMatrixColorFilter(ColorMatrix(matrix))
+    }
+
     /** An old square icon on a plate, so it can take any outline. */
     private fun plate(d: Drawable, style: IconStyle, px: Int): Bitmap {
         val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        c.drawColor(if (style.look == IconLook.MONO) style.bg else Color.WHITE)
+        c.drawColor(if (style.look == IconLook.MONO || style.look == IconLook.PLATE) style.bg else Color.WHITE)
         val inner = (px * LEGACY_SCALE).roundToInt()
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         if (style.look == IconLook.MONO) paint.colorFilter = shades(style.fg)

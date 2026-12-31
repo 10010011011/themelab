@@ -37,6 +37,10 @@ object HomeCodec {
         appendLine("swipeDown=${c.swipeDown.name}")
         appendLine("doubleTap=${c.doubleTap.name}")
         appendLine("theme=${c.themeId}")
+        if (c.dockSlots > 0) appendLine("dockSlots=${c.dockSlots}")
+        if (c.skyPlace.isNotEmpty()) appendLine("skyPlace=${Esc.enc(c.skyPlace)}")
+        if (c.fetchName.isNotEmpty()) appendLine("fetchName=${Esc.enc(c.fetchName)}")
+        if (c.commandMode.isNotEmpty()) appendLine("commandMode=${c.commandMode}")
         appendLine("accent=${c.accent}")
         appendLine("systemPalette=${flag(c.systemPalette)}")
         appendLine("appearance=${c.appearance.name}")
@@ -89,7 +93,7 @@ object HomeCodec {
         fun gesture(old: GestureAction) = GestureAction.entries.firstOrNull { it.name == value } ?: old
         return when (key) {
             "cols" -> n?.takeIf { it in 3..6 }?.let { c.copy(cols = it) } ?: c
-            "rows" -> n?.takeIf { it in 3..8 }?.let { c.copy(rows = it) } ?: c
+            "rows" -> n?.takeIf { it in 3..12 }?.let { c.copy(rows = it) } ?: c
             "labels" -> c.copy(showLabels = value != "0")
             "drawer" -> DrawerStyle.entries.firstOrNull { it.name == value }?.let { c.copy(drawer = it) } ?: c
             "iconScale" -> n?.let { c.copy(iconScale = it.coerceIn(70, 130)) } ?: c
@@ -102,6 +106,10 @@ object HomeCodec {
             "swipeDown" -> c.copy(swipeDown = gesture(c.swipeDown))
             "doubleTap" -> c.copy(doubleTap = gesture(c.doubleTap))
             "theme" -> c.copy(themeId = value.ifEmpty { "stock" })
+            "dockSlots" -> n?.let { c.copy(dockSlots = it.coerceIn(0, 8)) } ?: c
+            "skyPlace" -> c.copy(skyPlace = Esc.dec(value))
+            "fetchName" -> c.copy(fetchName = Esc.dec(value))
+            "commandMode" -> c.copy(commandMode = value)
             "accent" -> n?.let { c.copy(accent = it) } ?: c
             "systemPalette" -> c.copy(systemPalette = value == "1")
             "appearance" -> Appearance.entries.firstOrNull { it.name == value }?.let { c.copy(appearance = it) } ?: c

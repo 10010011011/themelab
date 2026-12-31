@@ -13,6 +13,7 @@ The list lives in `system/Permissions.kt` (`Perm`). The Permissions screen is dr
 | Nearby devices (`BLUETOOTH_CONNECT`) | Question in the app | Name and battery of Bluetooth devices | The island still shows connected audio outputs, without a battery reading |
 | Calendar (`READ_CALENDAR`) | Question in the app | Next event under the clock, calendar widget, count-down | The calendar widget offers to turn it on |
 | Phone calls (`ANSWER_PHONE_CALLS`) | Question in the app | Answering when the phone app's notification has no working button | The notification's own buttons are used |
+| Breezy Weather data (`org.breezyweather.READ_PROVIDER`) | Question in the app | Weather in the Window Seat day card, read from the Breezy Weather app on the phone | The card shows the date and sun times only |
 | Usage access | System settings | Today's screen time in the long-press menu | It is not shown |
 | Widgets | Android's question, the first time one is added | Widgets of other apps | ThemeLab's own widgets still work |
 

@@ -80,6 +80,14 @@ data class HomeConfig(
     val swipeDown: GestureAction = GestureAction.NOTIFICATIONS,
     val doubleTap: GestureAction = GestureAction.LOCK,
     val themeId: String = "stock",
+    /** How many icons the dock holds; 0 goes by the columns. */
+    val dockSlots: Int = 0,
+    /** "latitude, longitude" for sunrise and sunset, typed by the user. */
+    val skyPlace: String = "",
+    /** The name on the system card. */
+    val fetchName: String = "",
+    /** What the command bar does with what is typed. */
+    val commandMode: String = "",
     /** Empty means the theme decides. */
     val iconShape: String = "",
     val iconLook: String = "",
@@ -110,7 +118,7 @@ data class HomeConfig(
     val grid: GridSpec get() = GridSpec(cols, rows)
 
     /** How many icons fit in the dock. */
-    val dockMax: Int get() = (cols + 1).coerceAtMost(6)
+    val dockMax: Int get() = if (dockSlots > 0) dockSlots else (cols + 1).coerceAtMost(6)
 }
 
 data class HomeState(

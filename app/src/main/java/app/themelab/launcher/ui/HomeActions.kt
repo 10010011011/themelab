@@ -9,6 +9,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Rect
 import app.themelab.launcher.data.AppInfo
 import app.themelab.launcher.data.AppShortcut
+import app.themelab.launcher.logic.HomeConfig
 import app.themelab.launcher.logic.GestureAction
 import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.Slot
@@ -54,7 +55,16 @@ open class HomeActions {
 }
 
 /** What widgets drawn by ThemeLab can ask for. */
-class HomeLinks(val ask: (Perm) -> Unit = {}, val search: () -> Unit = {}, val open: (Intent) -> Unit = {})
+class HomeLinks(
+    val ask: (Perm) -> Unit = {},
+    val search: () -> Unit = {},
+    val open: (Intent) -> Unit = {},
+    /** Asks for a line of text. */
+    val name: (Naming) -> Unit = {},
+    /** Changes a setting a widget keeps. */
+    val edit: ((HomeConfig) -> HomeConfig) -> Unit = {},
+    val command: (CommandMode, String) -> Unit = { _, _ -> },
+)
 
 val LocalLinks = staticCompositionLocalOf { HomeLinks() }
 
@@ -93,6 +103,9 @@ class HomeUi {
     var resizeId by mutableStateOf<String?>(null)
     var naming by mutableStateOf<Naming?>(null)
 
+    /** The command bar's input, while it is open. */
+    var command by mutableStateOf<CommandRequest?>(null)
+
     /** Set while several icons are being picked. */
     var selection by mutableStateOf<SelectState?>(null)
 
@@ -113,6 +126,7 @@ class HomeUi {
     fun back(): Boolean {
         when {
             naming != null -> naming = null
+            command != null -> command = null
             asleep != null -> asleep = null
             menu != null -> menu = null
             resizeId != null -> resizeId = null

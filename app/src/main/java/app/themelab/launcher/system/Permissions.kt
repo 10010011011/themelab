@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import app.themelab.launcher.HomeRole
 import app.themelab.launcher.Lab
+import app.themelab.launcher.data.WeatherSource
 import app.themelab.launcher.island.IslandAccessibilityService
 import app.themelab.launcher.island.IslandNotificationListener
 
@@ -46,6 +47,11 @@ enum class Perm(
         "Phone calls",
         "Lets the island answer and end calls when your phone app's notification has no buttons for it.",
         Manifest.permission.ANSWER_PHONE_CALLS,
+    ),
+    WEATHER(
+        "Breezy Weather data",
+        "The weather in the Window theme's day card, read from the Breezy Weather app on this phone.",
+        WeatherSource.PERMISSION,
     ),
     USAGE("Usage access", "Shows how long you used an app today when you long-press it."),
     ;

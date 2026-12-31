@@ -74,6 +74,10 @@ class DragMathTest {
     @Test
     fun widgetSizesFollowWhatTheAppAsksFor() {
         val grid = GridSpec(4, 6)
+        // A fine grid keeps a one-row widget at one row and gives a taller one the rows its height needs.
+        val fine = GridSpec(4, 12)
+        assertEquals(4 to 1, WidgetSizing.initial(WidgetSpec(250, 40, targetCols = 4, targetRows = 1), 100f, 64f, fine))
+        assertEquals(2 to 3, WidgetSizing.initial(WidgetSpec(110, 180, targetCols = 2, targetRows = 2), 100f, 64f, fine))
         // 3 x 1 cells asked for on Android 12 and newer.
         assertEquals(3 to 1, WidgetSizing.initial(WidgetSpec(500, 40, targetCols = 3, targetRows = 1), 100f, 100f, grid))
         // Older widgets only name a size: 110 px needs two cells, 105 is let through as one.

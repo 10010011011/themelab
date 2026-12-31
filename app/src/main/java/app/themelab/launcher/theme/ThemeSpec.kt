@@ -37,6 +37,9 @@ enum class IconLook(val id: String, val label: String) {
     /** One colour on a plain plate, from the icon's own monochrome layer when it has one. */
     MONO("mono", "One colour"),
     GLASS("glass", "Glass"),
+
+    /** The icon's glyph in its own colour on a dark disc. */
+    PLATE("plate", "Dark disc"),
     ;
 
     companion object {
@@ -64,6 +67,8 @@ data class ThemeColors(
     val good: Int = 0xFF30D158.toInt(),
     val warn: Int = 0xFFFFB340.toInt(),
     val danger: Int = 0xFFFF6961.toInt(),
+    /** A ruled edge around cards, the dock and menus; fully transparent draws none. */
+    val border: Int = 0,
 )
 
 /** Corner radii in dp. */
@@ -74,6 +79,8 @@ data class ThemeShapes(
     val folder: Int = 18,
     val dock: Int = 30,
     val widget: Int = 24,
+    /** Space around each widget inside its cells: half of what is seen between two of them. */
+    val gap: Int = 6,
 )
 
 data class ThemeIcons(
@@ -88,12 +95,14 @@ data class ThemeType(
     /** A .ttf or .otf file inside the pack, or null for the phone's own font. */
     val font: String? = null,
     val clockWeight: Int = 300,
+    /** The phone's fixed-width face, when the pack brings no font file. */
+    val monospace: Boolean = false,
 )
 
 data class ThemeIsland(val fill: Int = 0xFF000000.toInt(), val radius: Int = 38)
 
 /** What a theme puts on the home screen when it is applied: its widgets, and the grid they were made for. */
-data class ThemeHome(val grid: GridSpec?, val labels: Boolean?, val items: List<HomeItem>)
+data class ThemeHome(val grid: GridSpec?, val labels: Boolean?, val items: List<HomeItem>, val dock: Int = 0)
 
 /**
  * A whole look. A theme pack is a folder in assets/themes with a theme.json (and optionally a wallpaper, a preview
@@ -119,7 +128,7 @@ data class ThemeSpec(
     companion object {
         val STOCK = ThemeSpec("stock", "Default", "ThemeLab", "The original ThemeLab layout and system icons.",
             dir = "stock", preview = "preview.jpg", wallpaper = "wallpaper.jpg")
-        val baseIds = listOf("stock", "expressive", "liquid", "one95", "one10", "focus", "nord", "bloom", "matcha", "dune", "nocturne", "paper")
+        val baseIds = listOf("stock", "expressive", "liquid", "one95", "one10", "focus", "nord", "bloom", "matcha", "dune", "nocturne", "paper", "window")
     }
 }
 
@@ -218,11 +227,12 @@ object ThemeJson {
         }
         val home = o.optJSONObject("home")?.let { h ->
             val r = Reader(h, "home", problems)
-            val grid = GridSpec(r.int("cols", 4, 3..6), r.int("rows", 6, 3..8))
+            val grid = GridSpec(r.int("cols", 4, 3..6), r.int("rows", 6, 3..12))
             ThemeHome(
                 grid.takeIf { h.has("cols") || h.has("rows") },
                 if (h.has("labels")) h.optBoolean("labels", true) else null,
                 items(h.optJSONArray("items"), grid, problems),
+                r.int("dock", 0, 0..8),
             )
         }
         val spec = ThemeSpec(
@@ -238,17 +248,17 @@ object ThemeJson {
                 sheet = c.color("sheet", dc.sheet), card = c.color("card", dc.card), cardHigh = c.color("cardHigh", dc.cardHigh),
                 text = c.color("text", dc.text), textDim = c.color("textDim", dc.textDim), homeText = c.color("homeText", dc.homeText),
                 dock = c.color("dock", dc.dock), folder = c.color("folder", dc.folder), scrim = c.color("scrim", dc.scrim),
-                good = c.color("good", dc.good), warn = c.color("warn", dc.warn), danger = c.color("danger", dc.danger),
+                good = c.color("good", dc.good), warn = c.color("warn", dc.warn), danger = c.color("danger", dc.danger), border = c.color("border", dc.border),
             ),
             shapes = ThemeShapes(
                 card = s.int("card", ds.card, radius), chip = s.int("chip", ds.chip, radius), menu = s.int("menu", ds.menu, radius),
-                folder = s.int("folder", ds.folder, radius), dock = s.int("dock", ds.dock, radius), widget = s.int("widget", ds.widget, radius),
+                folder = s.int("folder", ds.folder, radius), dock = s.int("dock", ds.dock, radius), widget = s.int("widget", ds.widget, radius), gap = s.int("gap", ds.gap, 0..12),
             ),
             icons = ThemeIcons(
                 shape = choice("shape", di.shape) { IconShape.of(it) }, look = choice("look", di.look) { IconLook.of(it) },
                 fg = i.color("fg", di.fg), bg = i.color("bg", di.bg),
             ),
-            type = ThemeType(t.file("font"), t.int("clockWeight", 300, 100..900)),
+            type = ThemeType(t.file("font"), t.int("clockWeight", 300, 100..900), t.o.optBoolean("monospace")),
             island = ThemeIsland(n.color("fill", ThemeIsland().fill), n.int("radius", ThemeIsland().radius, 0..44)),
             wallpaper = Reader(o, "theme", problems).file("wallpaper"),
             preview = Reader(o, "theme", problems).file("preview"),
@@ -274,9 +284,20 @@ object ThemeLayout {
         val grid = home.grid ?: config.grid
         val brought = home.items.map { it.ref }.toSet()
         val kept = state.items.filterNot { it.kind == ItemKind.WIDGET && it.ref in brought || it.id.startsWith("t:") }
+            .map { rescale(it, state.config.rows, grid.rows) }
         return state.copy(
-            config = config.copy(cols = grid.cols, rows = grid.rows, showLabels = home.labels ?: config.showLabels),
+            config = config.copy(cols = grid.cols, rows = grid.rows, showLabels = home.labels ?: config.showLabels, dockSlots = home.dock),
             items = HomeLayout.fitToGrid(home.items + kept, grid, state.config.autoRemovePages),
+        )
+    }
+
+    /** A grid of more than eight rows is a fine one: places and widget heights keep their size on screen across the change. */
+    private fun rescale(item: HomeItem, from: Int, to: Int): HomeItem {
+        if (from == to || maxOf(from, to) <= 8) return item
+        val widget = item.kind == ItemKind.WIDGET || item.kind == ItemKind.APPWIDGET
+        return item.copy(
+            row = item.row * to / from,
+            spanY = if (widget) ((item.spanY * to + from / 2) / from).coerceIn(1, to) else item.spanY,
         )
     }
 }

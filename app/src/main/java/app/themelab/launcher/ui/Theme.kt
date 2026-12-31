@@ -49,6 +49,14 @@ class LabTokens(spec: ThemeSpec, val accent: Color, val onAccent: Color, val fon
     /** A display face with wide spacing and almost no weight, on flat surfaces with sharp corners. */
     val focus = spec.id == "focus"
     val clockFace = config.clockFace.resolved(spec.id)
+    val name = spec.name
+    /** Ruled windows: square cards, solid system bars, a tight dock and a command bar under it. */
+    val framed = spec.id == "window"
+    val border = Color(spec.colors.border)
+    val gap = spec.shapes.gap.dp
+    val skyPlace = config.skyPlace
+    val fetchName = config.fetchName
+    val commandMode = config.commandMode
     val alignClock = spec.id == "paper" || spec.id == "dune" || spec.id == "matcha" ||
         clockFace == ClockFace.SERIF || clockFace == ClockFace.DIAL || clockFace == ClockFace.SPLIT || glass
     val timeFormat = config.timeFormat
@@ -99,7 +107,7 @@ class LabTokens(spec: ThemeSpec, val accent: Color, val onAccent: Color, val fon
 
     fun surface(shape: Shape, fill: Color): Modifier {
         val clipped = Modifier.clip(shape)
-        if (!glass) return clipped.background(fill)
+        if (!glass) return if (border.alpha > 0f) clipped.background(fill).border(2.dp, border, shape) else clipped.background(fill)
         val edge = Brush.verticalGradient(listOf(Color.White.copy(.7f), accent.copy(.18f), Color.White.copy(.35f)))
         val top = lerp(fill, Color.White, .16f).copy(alpha = (fill.alpha + .06f).coerceAtMost(1f))
         val bottom = lerp(fill, accent, .14f).copy(alpha = fill.alpha)

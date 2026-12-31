@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New theme, Window Seat: ruled Nord cards on a city-window wallpaper, a sky timeline with sunrise and sunset worked out on the phone, a day and weather card, a system card, a command bar under an eight-icon dock, and icons on dark discs.
+- Weather comes from Breezy Weather's data sharing, so ThemeLab still has no internet permission.
+- A theme can set a ruled border, the gap around widgets, up to 12 rows and the dock's size. Widgets and places keep their size on screen when moving to or from such a grid.
+
 ## 0.4.1
 
 - Tapping beside the cards in recent apps goes home by default (the accessibility service reads that one screen).

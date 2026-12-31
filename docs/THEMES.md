@@ -25,16 +25,16 @@ Colours are `#RRGGBB` or `#AARRGGBB` (the first two digits are the opacity). Cor
 | Part | Keys |
 |---|---|
 | top level | `schema` (1), `id` (lower-case letters, digits, `-`, `_`), `name`, `author`, `about`, `wallpaper`, `preview` |
-| `colors` | `accent` (a colour, or `"wallpaper"` for Material You), `onAccent`, `sheet`, `card`, `cardHigh`, `text`, `textDim`, `homeText`, `dock`, `folder`, `scrim`, `good`, `warn`, `danger` |
-| `shapes` | `card`, `chip`, `menu`, `folder`, `dock`, `widget` |
-| `icons` | `shape`: `system`, `circle`, `squircle`, `rounded`, `square`, `teardrop`, `cookie`, `clover`, `flower`, `sunny`. `look`: `original`, `mono`, `glass`. `fg` and `bg` for the one-colour look |
-| `type` | `font` (a file in the pack), `clockWeight` (100 to 900) |
+| `colors` | `accent` (a colour, or `"wallpaper"` for Material You), `onAccent`, `sheet`, `card`, `cardHigh`, `text`, `textDim`, `homeText`, `dock`, `folder`, `scrim`, `good`, `warn`, `danger`, `border` (a ruled edge on cards, dock and menus; left out draws none) |
+| `shapes` | `card`, `chip`, `menu`, `folder`, `dock`, `widget`, `gap` (0 to 12, space around a widget inside its cells; 6 if left out) |
+| `icons` | `shape`: `system`, `circle`, `squircle`, `rounded`, `square`, `teardrop`, `cookie`, `clover`, `flower`, `sunny`. `look`: `original`, `mono`, `glass`, `plate` (the glyph in its own colour on a dark disc). `fg` and `bg` for the one-colour and disc looks |
+| `type` | `font` (a file in the pack), `clockWeight` (100 to 900), `monospace` (the phone's fixed-width face) |
 | `island` | Legacy fields still parsed for compatibility. The live island uses independent settings, not the device pack. |
-| `home` | `cols` (3 to 6), `rows` (3 to 8), `labels`, `items` |
+| `home` | `cols` (3 to 6), `rows` (3 to 12), `dock` (up to 8 icons; 0 goes by the columns), `labels`, `items` |
 
 `sheet` is behind full-screen pages and the drawer, `card` behind groups and menus, `cardHigh` behind buttons on a card. `homeText` is the text on the wallpaper.
 
-`home.items` places widgets: `kind` is `widget` (`clock`, `agenda`, `music`, `battery`, `search`, `brief`, `controls`, `session`) or `appwidget` with the component of another app's widget in `ref`. An app widget shows as a frame that is set up with one tap, because Android does not let a launcher bind widgets unseen.
+`home.items` places widgets: `kind` is `widget` (`clock`, `agenda`, `music`, `battery`, `search`, `brief`, `controls`, `session`, `sky`, `daycard`, `fetch`, `command`) or `appwidget` with the component of another app's widget in `ref`. An app widget shows as a frame that is set up with one tap, because Android does not let a launcher bind widgets unseen.
 
 Applying a theme never removes icons. The look is always taken over; the wallpaper and the widgets are separate choices.
 

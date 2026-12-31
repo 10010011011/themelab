@@ -120,6 +120,10 @@ object NativeWidgets {
         NativeWidgetSpec("controls", "Quick actions", "Flashlight, notifications, lock and quick settings", 4, 1),
         NativeWidgetSpec("session", "Focus timer", "5 to 45 minutes with pause and resume on the island", 4, 1),
         NativeWidgetSpec("brief", "Daily brief", "Your next event and battery at a glance", 4, 1),
+        NativeWidgetSpec("sky", "Sky timeline", "Twelve hours of sky around now", 4, 1),
+        NativeWidgetSpec("daycard", "Day and weather", "Date, weather from Breezy Weather and the sun", 2, 3),
+        NativeWidgetSpec("fetch", "System card", "This phone, the way a terminal would list it", 2, 3),
+        NativeWidgetSpec("command", "Command bar", "Open apps, search or ask from one line", 4, 1),
     )
 
     fun label(ref: String): String = all.firstOrNull { it.ref == ref }?.label ?: ref
@@ -144,14 +148,18 @@ fun NativeWidget(ref: String, modifier: Modifier = Modifier) {
         "controls" -> ControlsWidget(modifier)
         "session" -> SessionWidget(modifier)
         "brief" -> DailyBrief(modifier)
+        "sky" -> SkyWidget(modifier)
+        "daycard" -> DayCardWidget(modifier)
+        "fetch" -> FetchWidget(modifier)
+        "command" -> CommandBar(modifier)
     }
 }
 
 @Composable
-private fun Tile(modifier: Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun Tile(modifier: Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val t = LocalLab.current
     Box(
-        modifier.fillMaxSize().padding(6.dp).then(t.surface(t.widgetShape, t.card.copy(alpha = if (t.glass) .67f else .9f)))
+        modifier.fillMaxSize().padding(t.gap).then(t.surface(t.widgetShape, t.card.copy(alpha = if (t.glass) .67f else .9f)))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -171,7 +179,7 @@ private fun NeedsPermission(modifier: Modifier, icon: ImageVector, text: String,
 }
 
 @Composable
-private fun rememberMinute(): LocalDateTime {
+internal fun rememberMinute(): LocalDateTime {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -296,7 +304,7 @@ private fun AnalogDial(now: LocalDateTime, modifier: Modifier) {
     }
 }
 
-private fun calendarAt(ms: Long) = Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(ms.toString()).build())
+internal fun calendarAt(ms: Long) = Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(ms.toString()).build())
 
 /** Uses only local information, including when the calendar has not been granted. */
 @Composable

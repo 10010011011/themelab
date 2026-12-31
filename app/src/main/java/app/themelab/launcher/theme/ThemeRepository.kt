@@ -53,7 +53,7 @@ class ThemeRepository(context: Context) {
         runCatching { app.assets.open("${spec.dir}/$it").use { s -> BitmapFactory.decodeStream(s) }?.asImageBitmap() }.getOrNull()
     }
 
-    fun font(spec: ThemeSpec): FontFamily = spec.type.font?.let {
+    fun font(spec: ThemeSpec): FontFamily = if (spec.type.monospace) FontFamily.Monospace else spec.type.font?.let {
         runCatching { FontFamily(Font("${spec.dir}/$it", app.assets)) }.getOrNull()
     } ?: FontFamily.Default
 

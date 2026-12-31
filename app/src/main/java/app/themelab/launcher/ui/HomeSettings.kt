@@ -128,7 +128,7 @@ private fun HomePage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit, p
     }
     Group {
         ChoiceRow("Columns", listOf("3" to 3, "4" to 4, "5" to 5, "6" to 6), c.cols) { v -> set { it.copy(cols = v) } }
-        ChoiceRow("Rows", listOf("5" to 5, "6" to 6, "7" to 7, "8" to 8), c.rows) { v -> set { it.copy(rows = v) } }
+        ChoiceRow("Rows", listOf("5" to 5, "6" to 6, "7" to 7, "8" to 8, "12" to 12), c.rows) { v -> set { it.copy(rows = v) } }
         StepRow("Icon size", "${c.iconScale}%", { set { it.copy(iconScale = (it.iconScale - 5).coerceAtLeast(70)) } }) {
             set { it.copy(iconScale = (it.iconScale + 5).coerceAtMost(130)) }
         }

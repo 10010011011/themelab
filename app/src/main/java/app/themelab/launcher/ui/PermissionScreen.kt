@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import app.themelab.launcher.data.WeatherSource
 import app.themelab.launcher.Lab
 import app.themelab.launcher.system.Perm
 import app.themelab.launcher.system.Permissions
@@ -58,7 +59,7 @@ fun PermissionScreen(actions: HomeActions, onClose: () -> Unit) {
         }
 
         Heading("Optional")
-        Group { Perm.entries.filter { !it.main }.forEach { Row(it, it in given, actions) } }
+        Group { Perm.entries.filter { !it.main && (it != Perm.WEATHER || WeatherSource.installed(context)) }.forEach { Row(it, it in given, actions) } }
         Note("Widgets need no switch here: Android asks the first time you add one of another app. Adding a backup file or a wallpaper opens Android's own picker, so no access to your files is needed.")
 
         Heading("Shizuku (optional)")
@@ -68,7 +69,9 @@ fun PermissionScreen(actions: HomeActions, onClose: () -> Unit) {
                 ShizukuState.NEEDS_PERMISSION -> "Allow ThemeLab" to { ShizukuBridge.requestPermission() }
                 ShizukuState.READY -> "Allow everything above" to {
                     message = "Working\u2026"
-                    ShizukuBridge.enableEverything(context, Perm.runtimeNames) { message = it }
+                    // Another app's permission cannot be given while that app is not there.
+                    val names = Perm.runtimeNames.filter { it != WeatherSource.PERMISSION || WeatherSource.installed(context) }
+                    ShizukuBridge.enableEverything(context, names) { message = it }
                 }
                 else -> "Open Shizuku" to { ShizukuBridge.openShizuku(context) }
             }

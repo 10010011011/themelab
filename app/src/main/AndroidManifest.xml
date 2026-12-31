@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <!-- Weather for the Window theme, read from the Breezy Weather app; ThemeLab stays without internet access. -->
+    <uses-permission android:name="org.breezyweather.READ_PROVIDER" />
 
     <!-- Given in system settings (usage access). -->
     <uses-permission

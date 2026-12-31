@@ -477,7 +477,13 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
     fun gesture(g: GestureAction) {
         if (g == GestureAction.SEARCH) drawer.open(search = true) else actions.gesture(g)?.let { ui.say(it) }
     }
-    val links = HomeLinks(ask = { actions.ask(it) }, search = { drawer.open(search = true) }, open = { actions.open(it) })
+    val links = HomeLinks(
+        ask = { actions.ask(it) }, search = { drawer.open(search = true) }, open = { actions.open(it) },
+        name = { ui.naming = it },
+        edit = { change -> store.update { it.copy(config = change(it.config)) } },
+        command = { mode, text -> ui.command = CommandRequest(mode, text) },
+    )
+    val lab = LocalLab.current
 
     val selecting = ui.selection
     val topRoom by animateDpAsState(if (selecting != null) 58.dp else 0.dp, spring(dampingRatio = 0.75f, stiffness = 380f), label = "topRoom")
@@ -494,6 +500,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                 },
         ) {
             HomeWallpaper(cfg, pagerState, ui.screen == null && !drawer.isOpen && !panel.visible)
+            if (lab.framed) WindowFrame()
             val swipe by rememberUpdatedState(cfg)
             Column(
                 Modifier.fillMaxSize()
@@ -526,7 +533,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                     )
                     .statusBarsPadding().navigationBarsPadding(),
             ) {
-                Spacer(Modifier.height(18.dp + topRoom))
+                Spacer(Modifier.height((if (lab.framed) 4.dp else 18.dp) + topRoom))
                 Workspace(
                     shown.items, env, pagerState, drag, ghost, (hover as? Hover.Folder)?.targetId, calls,
                     onEmptyPress = { at ->
@@ -535,7 +542,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                         ui.menu = MenuTarget.Home(Rect(p.x, p.y, p.x, p.y))
                     },
                     onEmptyDoubleTap = { gesture(cfg.doubleTap) },
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (lab.framed) 6.dp - lab.gap else 10.dp),
                     selected = selecting?.ids.orEmpty(),
                     carrying = selecting?.carrying == true,
                 )
@@ -552,6 +559,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                 } else {
                     Spacer(Modifier.height(10.dp))
                 }
+                if (lab.framed) CommandBar(Modifier.padding(horizontal = 6.dp - lab.gap).height(48.dp + lab.gap * 2))
             }
 
             if (cfg.drawer == DrawerStyle.SIDE_TRAY && !drag.busy && selecting == null) EdgeHandle(drawer, Modifier.align(Alignment.CenterEnd))
@@ -559,7 +567,8 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
             if (selecting != null) {
                 SelectLayer(
                     selecting, store, env, drag, pagerState,
-                    bottomRoom = 20.dp + if (cfg.taskbar) env.iconSize + 46.dp else 10.dp,
+                    bottomRoom = 20.dp + (if (cfg.taskbar) env.iconSize + (if (lab.framed) 10.dp else 46.dp) else 10.dp) +
+                        if (lab.framed) 54.dp else 0.dp,
                     say = { ui.say(it) },
                     onDone = { finishSelection(cancel = false) },
                     onCancel = { finishSelection(cancel = true) },
@@ -663,6 +672,10 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                         ItemContent(m.item, env, w, h, showLabel = cfg.showLabels && state.items.any { it.id == m.item.id })
                     }
                 }
+            }
+            ui.command?.let { request ->
+                val listed = remember(appState.all, state.hidden, state.names) { AppSearch.sorted(appState.all.filter { it.key !in state.hidden }) { env.label(it) } }
+                CommandSheet(request, listed, { env.label(it) }, onApp = { actions.launch(it, null) }, onDone = { ui.command = null })
             }
             ui.naming?.let { n ->
                 NameDialog(n.title, n.start, n.hint, onSave = { n.onSave(it); ui.naming = null }, onDismiss = { ui.naming = null })

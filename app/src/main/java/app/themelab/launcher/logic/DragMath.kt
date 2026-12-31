@@ -136,8 +136,12 @@ object WidgetSizing {
     private fun first(target: Int, min: Int, cell: Float, limit: Int) = (if (target > 0) target else cells(min, cell)).coerceIn(1, limit)
 
     /** The size a widget starts with: what it asks for in cells, or what its minimum size needs. */
-    fun initial(w: WidgetSpec, cellW: Float, cellH: Float, grid: GridSpec): Pair<Int, Int> =
-        first(w.targetCols, w.minW, cellW, grid.cols) to first(w.targetRows, w.minH, cellH, grid.rows)
+    fun initial(w: WidgetSpec, cellW: Float, cellH: Float, grid: GridSpec): Pair<Int, Int> {
+        var rows = first(w.targetRows, w.minH, cellH, grid.rows)
+        // On a fine grid a row is about half a usual cell, so the rows a widget asks for may not cover its least height.
+        if (grid.rows > 8) rows = maxOf(rows, cells(w.minH, cellH).coerceAtMost(grid.rows))
+        return first(w.targetCols, w.minW, cellW, grid.cols) to rows
+    }
 
     private fun range(can: Boolean, start: Int, minPx: Int, minResize: Int, maxPx: Int, cell: Float, limit: Int): IntRange {
         if (!can) return start..start

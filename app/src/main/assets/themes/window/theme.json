@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "id": "window",
+  "name": "Window Seat",
+  "author": "ThemeLab",
+  "about": "A terminal desk by a city window: ruled cards, a sky timeline, a system card and a command bar, in Nord colours.",
+  "colors": {
+    "accent": "#81A1C1",
+    "onAccent": "#2E3440",
+    "sheet": "#F72E3440",
+    "card": "#E02E3440",
+    "cardHigh": "#434C5E",
+    "text": "#D8DEE9",
+    "textDim": "#97A1B6",
+    "homeText": "#ECEFF4",
+    "dock": "#E02E3440",
+    "folder": "#CC434C5E",
+    "scrim": "#8F14171F",
+    "good": "#A3BE8C",
+    "warn": "#EBCB8B",
+    "danger": "#E2868F",
+    "border": "#4C566A"
+  },
+  "shapes": { "card": 0, "chip": 0, "menu": 0, "folder": 0, "dock": 0, "widget": 0, "gap": 3 },
+  "icons": { "shape": "circle", "look": "plate", "fg": "#ECEFF4", "bg": "#1F222A" },
+  "type": { "monospace": true, "clockWeight": 400 },
+  "island": { "fill": "#2E3440", "radius": 6 },
+  "wallpaper": "wallpaper.jpg",
+  "preview": "preview.jpg",
+  "home": {
+    "cols": 4,
+    "rows": 12,
+    "dock": 8,
+    "labels": false,
+    "items": [
+      { "kind": "widget", "ref": "sky", "col": 0, "row": 0, "w": 4, "h": 1 },
+      { "kind": "widget", "ref": "daycard", "col": 0, "row": 1, "w": 2, "h": 3 },
+      { "kind": "widget", "ref": "fetch", "col": 2, "row": 1, "w": 2, "h": 3 }
+    ]
+  }
+}

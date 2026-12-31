@@ -213,10 +213,10 @@ fun DockBar(
     carrying: Boolean = false,
 ) {
     val t = LocalLab.current
-    val height = env.iconSize + 26.dp
+    val height = env.iconSize + if (t.framed) 4.dp else 26.dp
     val plate = env.config.dockBackground && (items.isNotEmpty() || drag.dragging)
     BoxWithConstraints(
-        modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).height(height)
+        modifier.fillMaxWidth().padding(horizontal = if (t.framed) 6.dp else 14.dp, vertical = if (t.framed) 3.dp else 10.dp).height(height)
             .then(if (plate) t.surface(t.dockShape, t.dock) else Modifier)
             .onGloballyPositioned {
                 val p = it.positionInRoot()
@@ -256,7 +256,7 @@ fun DockBar(
 fun PageDots(count: Int, current: Int, adding: Boolean, onLongPress: () -> Unit = {}) {
     val t = LocalLab.current
     Row(
-        Modifier.fillMaxWidth().height(20.dp).pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) },
+        Modifier.fillMaxWidth().height(if (t.framed) 12.dp else 20.dp).pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

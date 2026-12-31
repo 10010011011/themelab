@@ -215,7 +215,7 @@ private fun BigFolder(item: HomeItem, env: ItemEnv, showLabel: Boolean, onApp: (
     val inside = item.children.mapNotNull { env.apps[it] }
     val cols = item.spanX * 3 / 2
     val rows = item.spanY * 3 / 2
-    Column(Modifier.fillMaxSize().padding(6.dp)) {
+    Column(Modifier.fillMaxSize().padding(t.gap)) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clip(t.widgetShape).background(t.folder).clickable(onClick = onOpen).padding(10.dp)) {
             val side = min(maxWidth / cols, maxHeight / rows) * 0.8f
             val more = inside.size > cols * rows
@@ -257,7 +257,7 @@ private fun HostedWidget(item: HomeItem, env: ItemEnv, width: Dp, height: Dp, on
     val known = remember(item.widgetId, env.widgetVersion) { controller?.info(item.widgetId) != null }
     if (controller == null || !known) {
         Column(
-            Modifier.fillMaxSize().padding(6.dp).clip(t.widgetShape).background(t.folder).border(1.dp, t.homeText.copy(alpha = 0.3f), t.widgetShape)
+            Modifier.fillMaxSize().padding(t.gap).clip(t.widgetShape).background(t.folder).border(1.dp, t.homeText.copy(alpha = 0.3f), t.widgetShape)
                 .clickable(onClick = onSetUp).padding(10.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -269,8 +269,8 @@ private fun HostedWidget(item: HomeItem, env: ItemEnv, width: Dp, height: Dp, on
     key(item.widgetId) {
         AndroidView(
             factory = { controller.view(it, item.widgetId) ?: View(it) },
-            modifier = Modifier.fillMaxSize().padding(6.dp).clip(t.widgetShape),
-            update = { (it as? LauncherWidgetView)?.fit(width.value - 12f, height.value - 12f) },
+            modifier = Modifier.fillMaxSize().padding(t.gap).clip(t.widgetShape),
+            update = { (it as? LauncherWidgetView)?.fit(width.value - t.gap.value * 2, height.value - t.gap.value * 2) },
         )
     }
 }
