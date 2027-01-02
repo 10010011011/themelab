@@ -166,8 +166,10 @@ fun OrbitLayer(scene: OrbitScene, pager: PagerState, showLabels: Boolean, presse
         scene.entries.forEachIndexed { i, entry ->
             val at = Orbit.place(i, scroll, scene.first, scene.layout, scene.grid, scene.width) ?: return@forEachIndexed
             val k = at.size / scene.grid.icon * if (i == pressed) 0.86f else 1f
+            val tx = at.x.dp.toPx()
+            val ty = at.y.dp.toPx()
             withTransform({
-                translate(at.x.dp.toPx(), at.y.dp.toPx())
+                translate(tx, ty)
                 rotate(at.turn, pivot = Offset.Zero)
                 scale(k, k, pivot = Offset.Zero)
             }) {
