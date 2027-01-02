@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -282,9 +283,10 @@ fun WeatherCardWidget(modifier: Modifier = Modifier) {
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                val locale = LocalConfiguration.current.locales[0]
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     report?.next?.forEach { d ->
-                        val dayName = d.date.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, Locale.getDefault())
+                        val dayName = d.date.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, locale)
                         Text("$dayName ${d.high ?: "--"}°/${d.low ?: "--"}°", color = dim, fontSize = 11.sp)
                     }
                 }
@@ -498,14 +500,14 @@ private fun TimedTasksTab(ink: Color, dim: Color) {
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(if (idx == 6) accent else dim.copy(alpha = 0.35f)),
                             )
-                            Text(d.dayOfWeek.getDisplayName(JavaTextStyle.NARROW, Locale.getDefault()), color = dim, fontSize = 9.sp)
+                            Text(d.dayOfWeek.getDisplayName(JavaTextStyle.NARROW, LocalConfiguration.current.locales[0]), color = dim, fontSize = 9.sp)
                         }
                     }
                 }
             }
         }
         val boundaryLabel = LocalTime.of(st.resetMin / 60, st.resetMin % 60)
-            .format(DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()))
+            .format(DateTimeFormatter.ofPattern("HH:mm", LocalConfiguration.current.locales[0]))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 "Day starts $boundaryLabel",

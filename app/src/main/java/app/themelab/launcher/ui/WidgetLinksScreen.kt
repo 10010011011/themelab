@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.themelab.launcher.Lab
@@ -41,7 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Settings screen for linking apps to widgets (Sonora, Google Weather, etc.), weather API settings, and timed tasks options. */
 @Composable
@@ -184,8 +184,9 @@ fun WidgetLinksScreen(
 
         Heading("Timed tasks & habits")
         Group {
+            val locale = LocalConfiguration.current.locales[0]
             val boundary = LocalTime.of(timed.resetMin / 60, timed.resetMin % 60)
-                .format(DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()))
+                .format(DateTimeFormatter.ofPattern("HH:mm", locale))
             StepRow(
                 "Day boundary",
                 boundary,
