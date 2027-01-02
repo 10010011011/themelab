@@ -56,6 +56,7 @@ object WeatherSource {
 
     private data class CachedWeather(
         val key: String,
+        val manualPlace: String,
         val fetchedAtMs: Long,
         val city: String,
         val place: SkyMath.Place?,
@@ -67,7 +68,12 @@ object WeatherSource {
         data object NotAllowed : State
         /** No cached or live data yet (e.g. needs location, offline, or provider sharing disabled). */
         data object Empty : State
-        data class Ready(val city: String, val place: SkyMath.Place?, val report: WeatherData.Report) : State
+        data class Ready(
+            val city: String,
+            val place: SkyMath.Place?,
+            val report: WeatherData.Report,
+            val stale: Boolean = false,
+        ) : State
     }
 
     fun init(context: Context) {
@@ -79,7 +85,12 @@ object WeatherSource {
     fun googleApiKey(): String = prefs?.googleApiKey.orEmpty()
     fun setGoogleApiKey(key: String) {
         prefs?.googleApiKey = key
-        invalidate()
+        markStale()
+    }
+
+    /** Forces the next fetch to hit the provider while keeping the last reading as fallback if offline. */
+    fun markStale() {
+        cached = cached?.copy(fetchedAtMs = 0L)
     }
 
     fun invalidate() {
@@ -101,23 +112,23 @@ object WeatherSource {
     ): State {
         init(context)
         val provider = WeatherProvider.of(providerId)
+        val cleanPlace = manualPlace.trim()
         val apiKey = prefs?.googleApiKey.orEmpty()
-        val cacheKey = "${provider.id}|${manualPlace.trim()}|${apiKey.isNotEmpty()}"
+        val cacheKey = "${provider.id}|$cleanPlace|${apiKey.isNotEmpty()}"
         val now = System.currentTimeMillis()
-        cached?.let { c ->
-            if (!forceRefresh && c.key == cacheKey && now - c.fetchedAtMs < CACHE_TTL_MS) {
-                return State.Ready(c.city, c.place, c.report)
-            }
+        val prev = cached
+        if (prev != null && !forceRefresh && prev.key == cacheKey && prev.fetchedAtMs > 0L && now - prev.fetchedAtMs < CACHE_TTL_MS) {
+            return State.Ready(prev.city, prev.place, prev.report, stale = false)
         }
         val state = when (provider) {
             WeatherProvider.BREEZY -> readBreezy(context)
-            WeatherProvider.GOOGLE -> readGoogle(context, manualPlace, apiKey)
-            WeatherProvider.OPEN_METEO -> readOpenMeteo(context, manualPlace)
+            WeatherProvider.GOOGLE -> readGoogle(context, cleanPlace, apiKey)
+            WeatherProvider.OPEN_METEO -> readOpenMeteo(context, cleanPlace)
             WeatherProvider.AUTO -> {
-                val google = if (apiKey.isNotEmpty()) readGoogle(context, manualPlace, apiKey) else null
+                val google = if (apiKey.isNotEmpty()) readGoogle(context, cleanPlace, apiKey) else null
                 if (google is State.Ready) google
                 else {
-                    val meteo = readOpenMeteo(context, manualPlace)
+                    val meteo = readOpenMeteo(context, cleanPlace)
                     if (meteo is State.Ready) meteo
                     else {
                         val breezy = readBreezy(context)
@@ -127,8 +138,14 @@ object WeatherSource {
             }
         }
         if (state is State.Ready) {
-            cached = CachedWeather(cacheKey, now, state.city, state.place, state.report)
-            saveCache(cached!!)
+            val saved = CachedWeather(cacheKey, cleanPlace, now, state.city, state.place, state.report)
+            cached = saved
+            saveCache(saved)
+            return state
+        }
+        // Keep the last known reading for the same location rather than blanking the widget on failure.
+        if (prev != null && prev.manualPlace == cleanPlace) {
+            return State.Ready(prev.city, prev.place, prev.report, stale = true)
         }
         return state
     }
@@ -253,6 +270,7 @@ object WeatherSource {
     private fun saveCache(c: CachedWeather) {
         val obj = JSONObject().apply {
             put("key", c.key)
+            put("place", c.manualPlace)
             put("at", c.fetchedAtMs)
             put("city", c.city)
             c.place?.let { put("lat", it.latitude); put("lon", it.longitude) }
@@ -290,8 +308,11 @@ object WeatherSource {
             val arr = o.optJSONArray("next")
             val next = (0 until (arr?.length() ?: 0)).mapNotNull { day(arr?.optJSONObject(it)) }
             val place = if (o.has("lat") && o.has("lon")) SkyMath.Place(o.getDouble("lat"), o.getDouble("lon")) else null
+            val key = o.optString("key")
+            val manualPlace = if (o.has("place")) o.optString("place") else key.split('|').getOrNull(1).orEmpty()
             CachedWeather(
-                key = o.optString("key"),
+                key = key,
+                manualPlace = manualPlace,
                 fetchedAtMs = o.optLong("at"),
                 city = o.optString("city"),
                 place = place,

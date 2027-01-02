@@ -13,6 +13,8 @@ The list lives in `system/Permissions.kt` (`Perm`). The Permissions screen is dr
 | Nearby devices (`BLUETOOTH_CONNECT`) | Question in the app | Name and battery of Bluetooth devices | The island still shows connected audio outputs, without a battery reading |
 | Calendar (`READ_CALENDAR`) | Question in the app | Next event under the clock, calendar widget, count-down | The calendar widget offers to turn it on |
 | Phone calls (`ANSWER_PHONE_CALLS`) | Question in the app | Answering when the phone app's notification has no working button | The notification's own buttons are used |
+| Timer notifications (`POST_NOTIFICATIONS`) | Question in the app (Android 13+) | High-priority notification with Stop button when Own timer finishes | Ringtone and vibration still fire when the timer finishes |
+| Exact alarms (`SCHEDULE_EXACT_ALARM`) | System settings | Lets Own timer ring on time with the screen off | Falls back to `setAndAllowWhileIdle` (may ring slightly late in Doze) |
 | Approximate location (`ACCESS_COARSE_LOCATION`) | Question in the app | Automatic local weather coordinates (optional; manual lat, lon works without it) | Enter coordinates manually or use Breezy Weather |
 | Breezy Weather data (`org.breezyweather.READ_PROVIDER`) | Question in the app | Optional fallback weather read from the Breezy Weather app on the phone | Weather uses Open-Meteo or Google Weather API |
 | Usage access | System settings | Today's screen time in the long-press menu | It is not shown |
@@ -30,8 +32,9 @@ A runtime permission that was refused twice is not asked for again by Android. T
 
 | Permission | Why |
 |---|---|
-| `INTERNET` | Weather data (Open-Meteo / optional Google Weather API) and optional HTML/JS Web Sandbox widget (which has an offline toggle). Notification and accessibility data never leave the device |
+| `INTERNET` | Weather data (Open-Meteo / optional Google Weather API) and optional HTML/JS Web Sandbox widget (offline by default; opt-in per widget). Notification and accessibility data never leave the device |
 | `ACCESS_NETWORK_STATE` | To say that Wi-Fi connected |
+| `VIBRATE` | Vibration alert when Own timer finishes |
 | `EXPAND_STATUS_BAR` | Swipe down for notifications |
 | `REQUEST_DELETE_PACKAGES` | Opens Android's uninstall question |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Opens the background question |
@@ -43,7 +46,7 @@ A runtime permission that was refused twice is not asked for again by Android. T
 - Camera. The flashlight and the camera dot do not need it.
 - Microphone. The dot comes from Android's list of recordings, which has no app names in it.
 - Files. Backup, restore, wallpapers, HTML sandbox import, and Studio import and export use Android's picker. A Studio export includes a copy of the selected custom image if there is one. No other private file is exported.
-- Exact alarms. A pause that ends a few minutes late does no harm.
+- `USE_EXACT_ALARM`. Only optional user-granted `SCHEDULE_EXACT_ALARM` is used for Own timer; pauses still use inexact alarms.
 
 ## Rules for new features
 

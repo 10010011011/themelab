@@ -33,5 +33,8 @@ class SandboxModelTest {
         assertTrue(doc.contains("connect-src 'none'"))
         val saved = mapOf("w:sandbox" to SandboxData("w:sandbox", "Fire", "<h1>ok</h1>", allowWeb = false, paused = true))
         assertEquals(saved, SandboxCodec.decode(SandboxCodec.encode(saved)))
+        assertFalse(SandboxData("w:new").allowWeb)
+        val huge = "a".repeat(SandboxPolicy.MAX_HTML_BYTES + 10_000)
+        assertEquals(SandboxPolicy.MAX_HTML_BYTES, SandboxCodec.clampHtml(huge).encodeToByteArray().size)
     }
 }

@@ -170,12 +170,15 @@ object WeatherData {
                 (0 until arr.length()).mapNotNull { i ->
                     val d = arr.optJSONObject(i) ?: return@mapNotNull null
                     val dd = d.optJSONObject("displayDate") ?: return@mapNotNull null
-                    val date = LocalDate.of(dd.optInt("year"), dd.optInt("month"), dd.optInt("day"))
+                    val date = runCatching { LocalDate.of(dd.optInt("year"), dd.optInt("month"), dd.optInt("day")) }.getOrNull()
+                        ?: return@mapNotNull null
                     val dayType = d.optJSONObject("daytimeForecast")?.optJSONObject("weatherCondition")?.text("type").orEmpty()
                     Day(date, d.deg("maxTemperature"), d.deg("minTemperature"), googleCondition(dayType))
                 }
             }.getOrDefault(emptyList())
         }.orEmpty()
+        val temp = cur.deg("temperature")
+        if (temp == null && all.isEmpty()) return null
         val windObj = cur.optJSONObject("wind")?.optJSONObject("speed")
         val windStr = windObj?.optDouble("value")?.takeIf { !it.isNaN() }?.let { v ->
             val u = when (windObj.text("unit")) {
@@ -185,7 +188,7 @@ object WeatherData {
             "${v.roundToInt()} $u"
         }.orEmpty()
         return Report(
-            temp = cur.deg("temperature"),
+            temp = temp,
             feels = cur.deg("feelsLikeTemperature"),
             code = googleCondition(type),
             text = desc,

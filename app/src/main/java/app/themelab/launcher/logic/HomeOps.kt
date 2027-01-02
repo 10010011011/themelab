@@ -147,9 +147,14 @@ object HomeOps {
             is Hover.Cell -> {
                 // Within the grid the mover stays in the list, so a full page can swap with the place it left.
                 val base = if (origin == DragOrigin.Grid) state else lift(state, origin, item)
-                HomeLayout.place(base.items, grid, landing, hover.page, hover.col, hover.row)?.let { base.copy(items = it) }
+                HomeLayout.place(base.items, grid, landing, hover.page, hover.col, hover.row)?.let {
+                    val unremoved = if (origin == DragOrigin.Outside && item.kind == ItemKind.APP) base.removedFromHome - item.ref else base.removedFromHome
+                    base.copy(items = it, removedFromHome = unremoved)
+                }
             }
-            is Hover.Folder -> Folders.join(lift(state, origin, item), landing, hover.targetId, newFolderId, title)
+            is Hover.Folder -> Folders.join(lift(state, origin, item), landing, hover.targetId, newFolderId, title)?.let {
+                if (origin == DragOrigin.Outside && item.kind == ItemKind.APP) it.copy(removedFromHome = it.removedFromHome - item.ref) else it
+            }
             is Hover.InFolder -> when {
                 origin == DragOrigin.Folder(hover.folderId) -> Folders.reorder(state, hover.folderId, item.ref, hover.index)
                 else -> null
@@ -159,11 +164,22 @@ object HomeOps {
                 val dock = base.dock.orEmpty()
                 if (!canDock(item) || dock.size >= state.config.dockMax) return null
                 val docked = landing.copy(page = 0, col = 0, row = 0, spanX = 1, spanY = 1)
-                base.copy(dock = dock.toMutableList().apply { add(hover.index.coerceIn(0, size), docked) })
+                val unremoved = if (origin == DragOrigin.Outside && item.kind == ItemKind.APP) base.removedFromHome - item.ref else base.removedFromHome
+                base.copy(dock = dock.toMutableList().apply { add(hover.index.coerceIn(0, size), docked) }, removedFromHome = unremoved)
             }
-            Hover.Remove -> lift(state, origin, item)
+            Hover.Remove -> {
+                val lifted = lift(state, origin, item)
+                val keys = if (origin == DragOrigin.Outside) emptySet() else removedKeys(item)
+                if (keys.isEmpty()) lifted else lifted.copy(removedFromHome = lifted.removedFromHome + keys)
+            }
             Hover.Uninstall, Hover.Nowhere, is Hover.Edge -> null
         }
+    }
+
+    private fun removedKeys(item: HomeItem): Set<String> = when (item.kind) {
+        ItemKind.APP -> setOf(item.ref)
+        ItemKind.FOLDER -> item.children.toSet()
+        else -> emptySet()
     }
 
     /** True when a drop moves something else than the dragged item. */
@@ -172,9 +188,17 @@ object HomeOps {
         return after.items.any { it.id != landingId && old[it.id].let { o -> o != null && o != it } }
     }
 
-    fun remove(state: HomeState, id: String): HomeState = Pages.tidy(
-        state.copy(items = HomeLayout.remove(state.items, id), dock = state.dock?.filter { it.id != id }),
-    )
+    fun remove(state: HomeState, id: String): HomeState {
+        val target = state.find(id)
+        val keys = target?.let(::removedKeys).orEmpty()
+        return Pages.tidy(
+            state.copy(
+                items = HomeLayout.remove(state.items, id),
+                dock = state.dock?.filter { it.id != id },
+                removedFromHome = if (keys.isEmpty()) state.removedFromHome else state.removedFromHome + keys,
+            ),
+        )
+    }
 }
 
 /** Keeps the layout in step with the installed apps, without losing an icon to a hiccup such as an app being updated. */
@@ -212,6 +236,7 @@ object Reconcile {
                 else -> item
             }
         }.distinctBy { it.id }
-        return state.copy(items = clean(state.items), dock = state.dock?.let { clean(it) })
+        val keptRemoved = if (state.removedFromHome.isEmpty()) emptySet() else state.removedFromHome.mapNotNullTo(LinkedHashSet()) { resolve(it) }
+        return state.copy(items = clean(state.items), dock = state.dock?.let { clean(it) }, removedFromHome = keptRemoved)
     }
 }

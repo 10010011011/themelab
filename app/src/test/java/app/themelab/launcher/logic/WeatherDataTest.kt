@@ -36,6 +36,17 @@ class WeatherDataTest {
         assertNull(WeatherData.parse("{}", today, ZoneOffset.UTC))
         assertNull(WeatherData.parseOpenMeteo("{}", today))
         assertNull(WeatherData.parseGoogleWeather("not json", null, today))
+        assertNull(WeatherData.parseGoogleWeather("{}", null, today))
+    }
+
+    @Test fun googleWeatherSkipsMalformedForecastDay() {
+        val cur = """{"temperature":{"degrees":20.0},"weatherCondition":{"type":"CLEAR"}}"""
+        val daily = """{"forecastDays":[
+            {"displayDate":{"year":2026,"month":13,"day":40}},
+            {"displayDate":{"year":2026,"month":12,"day":10},"maxTemperature":{"degrees":24.0},"minTemperature":{"degrees":12.0},"daytimeForecast":{"weatherCondition":{"type":"SUNNY"}}}
+        ]}"""
+        val r = WeatherData.parseGoogleWeather(cur, daily, today)!!
+        assertEquals(listOf(today.plusDays(1)), r.next.map { it.date })
     }
 
     @Test fun readsOpenMeteoResponse() {

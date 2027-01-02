@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
 
     private val askPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         Lab.agenda.refresh()
-        if (granted) app.themelab.launcher.data.WeatherSource.invalidate()
+        if (granted) app.themelab.launcher.data.WeatherSource.markStale()
         // Refused twice, Android answers by itself without asking again. Then the switch in App info is the only way.
         if (!granted && SystemClock.elapsedRealtime() - askedAt < NO_DIALOG_MS) {
             start(Permissions.appDetails(this))

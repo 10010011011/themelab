@@ -37,6 +37,8 @@ import java.util.UUID
 class TaskStore(context: Context) : IslandHandler {
     private val plainFile = SafeFile(context, "tasks.txt")
     private val timedFile = SafeFile(context, "timed_tasks.txt")
+    private val handler = Handler(Looper.getMainLooper())
+    private val rollover = Runnable { syncIsland() }
 
     private val plainFlow = MutableStateFlow(plainFile.read()?.let { TaskCodec.decodePlain(it) }.orEmpty())
     val plain: StateFlow<List<PlainTask>> = plainFlow.asStateFlow()
@@ -115,6 +117,7 @@ class TaskStore(context: Context) : IslandHandler {
     fun clearHistory() = saveTimed { TimedLogic.clearHistory(it) }
 
     fun syncIsland() {
+        handler.removeCallbacks(rollover)
         val state = timedFlow.value
         val running = state.tasks.firstOrNull { it.runningSince != null }
         if (running == null) {
@@ -126,6 +129,10 @@ class TaskStore(context: Context) : IslandHandler {
         val today = DayClock.dayKey(now, state.resetMin, zone)
         val elapsedToday = TimedLogic.msForDay(running, today, now, state.resetMin, zone)
         val baseMs = now - elapsedToday
+        // Refresh the Island chip exactly when the day window rolls over (e.g. 05:00).
+        val nextBoundary = DayClock.nextBoundary(now, state.resetMin, zone)
+        val delayMs = (nextBoundary - now).coerceIn(1_000L, 24 * 3_600_000L)
+        handler.postDelayed(rollover, delayMs)
         IslandHub.post(
             IslandActivity(
                 id = ISLAND_ID,
@@ -156,9 +163,10 @@ class TaskStore(context: Context) : IslandHandler {
     }
 }
 
-/** Custom standalone countdown timer ("Own timer"), persisted via wall-clock deadline and shown on the Island. */
+/** Custom standalone countdown timer ("Own timer"), persisted via wall-clock deadline, AlarmManager wake-up, and Island alert. */
 class CountdownStore(context: Context) : IslandHandler {
-    private val file = SafeFile(context, "countdown.txt")
+    private val app = context.applicationContext
+    private val file = SafeFile(app, "countdown.txt")
     private val handler = Handler(Looper.getMainLooper())
     private val finishCheck = Runnable { syncIsland() }
     private val flow = MutableStateFlow(file.read()?.let { CountdownLogic.decode(it) } ?: CountdownState())
@@ -178,37 +186,72 @@ class CountdownStore(context: Context) : IslandHandler {
     fun setMinutes(minutes: Int) = save(CountdownLogic.setDuration(flow.value, minutes * 60_000L))
     fun adjustMinutes(delta: Int) = save(CountdownLogic.adjustMinutes(flow.value, delta))
     fun setLabel(label: String) = save(flow.value.copy(label = label.trim().take(28)))
-    fun toggle() = save(CountdownLogic.startOrPause(flow.value, System.currentTimeMillis()))
-    fun reset() = save(CountdownLogic.reset(flow.value))
+    fun toggle() {
+        TimerAlert.stop(app)
+        save(CountdownLogic.startOrPause(flow.value, System.currentTimeMillis()))
+    }
+    fun reset() {
+        TimerAlert.stop(app)
+        save(CountdownLogic.reset(flow.value))
+    }
+
+    fun stopRinging() {
+        TimerAlert.stop(app)
+        IslandHub.remove("$ISLAND_ID:done")
+    }
+
+    fun onAlarmFired(endsAtMs: Long, label: String) {
+        val s = flow.value
+        val now = System.currentTimeMillis()
+        if (s.running && (s.endsAtMs == endsAtMs || s.remaining(now) <= 2_000L)) {
+            complete(s, s.endsAtMs ?: endsAtMs, label.ifBlank { s.label })
+        } else if (endsAtMs > 0L && now >= endsAtMs - 2_000L && !s.running && !s.active) {
+            // Already reset by foreground tick; TimerAlert deduplicates by endsAtMs.
+            TimerAlert.fire(app, endsAtMs, label.ifBlank { "Timer" })
+        }
+    }
+
+    private fun complete(s: CountdownState, deadlineMs: Long, rawLabel: String) {
+        val title = rawLabel.ifBlank { "Timer" }
+        TimerAlert.schedule(app, null, title)
+        flow.value = CountdownLogic.reset(s)
+        file.write(CountdownLogic.encode(flow.value))
+        IslandHub.remove(ISLAND_ID)
+        TimerAlert.fire(app, deadlineMs, title)
+        IslandHub.alert(
+            IslandActivity(
+                id = "$ISLAND_ID:done",
+                kind = IslandKind.TIMER,
+                glyph = Glyph.CHECK,
+                title = "$title finished",
+                subtitle = CountdownLogic.format(s.durationMs),
+                accent = IslandColors.GREEN,
+                actions = listOf(IslandAction("stop", Glyph.STOP, "Stop", ActionStyle.NEGATIVE)),
+                transientMs = 20_000L,
+            ),
+        )
+    }
 
     fun syncIsland() {
         handler.removeCallbacks(finishCheck)
         val s = flow.value
         if (!s.active) {
+            TimerAlert.schedule(app, null, s.label)
             IslandHub.remove(ISLAND_ID)
             return
         }
         val now = System.currentTimeMillis()
         val left = s.remaining(now)
         if (s.running && left <= 0L) {
-            val title = s.label.ifBlank { "Timer" }
-            flow.value = CountdownLogic.reset(s)
-            file.write(CountdownLogic.encode(flow.value))
-            IslandHub.remove(ISLAND_ID)
-            IslandHub.alert(
-                IslandActivity(
-                    id = "$ISLAND_ID:done",
-                    kind = IslandKind.TIMER,
-                    glyph = Glyph.CHECK,
-                    title = "$title finished",
-                    subtitle = CountdownLogic.format(s.durationMs),
-                    accent = IslandColors.GREEN,
-                    transientMs = 4_000L,
-                ),
-            )
+            complete(s, s.endsAtMs ?: now, s.label)
             return
         }
-        if (s.running) handler.postDelayed(finishCheck, left.coerceAtLeast(100L))
+        if (s.running) {
+            handler.postDelayed(finishCheck, left.coerceAtLeast(100L))
+            TimerAlert.schedule(app, s.endsAtMs, s.label)
+        } else {
+            TimerAlert.schedule(app, null, s.label)
+        }
         val toggleAct = if (s.running) IslandAction("toggle", Glyph.PAUSE, "Pause") else IslandAction("toggle", Glyph.PLAY, "Resume")
         IslandHub.post(
             IslandActivity(
@@ -225,6 +268,10 @@ class CountdownStore(context: Context) : IslandHandler {
     }
 
     override fun onAction(activityId: String, actionId: String): Boolean {
+        if (activityId == "$ISLAND_ID:done" && actionId == "stop") {
+            stopRinging()
+            return true
+        }
         if (activityId != ISLAND_ID) return false
         when (actionId) {
             "toggle" -> toggle()
@@ -277,27 +324,72 @@ class NoteStore(context: Context) {
     }
 }
 
-/** Per-widget isolated Web Sandbox code and settings. */
+/** Per-widget isolated Web Sandbox code, settings, and renderer/native crash-loop guard. */
 class SandboxStore(context: Context) {
     private val file = SafeFile(context, "sandboxes.txt")
+    private val guardPrefs = context.applicationContext.getSharedPreferences("sandbox-guard", Context.MODE_PRIVATE)
     private val flow = MutableStateFlow(file.read()?.let { SandboxCodec.decode(it) }.orEmpty())
     val items: StateFlow<Map<String, SandboxData>> = flow.asStateFlow()
+
+    private val crashedFlow = MutableStateFlow<Set<String>>(emptySet())
+    val crashedIds: StateFlow<Set<String>> = crashedFlow.asStateFlow()
+
+    init {
+        // If a previous process died mid-load (e.g. native WebView crash), auto-pause that sandbox so startup cannot crash-loop.
+        val stuck = guardPrefs.getStringSet(KEY_PENDING, emptySet()).orEmpty().toSet()
+        if (stuck.isNotEmpty()) {
+            guardPrefs.edit().remove(KEY_PENDING).commit()
+            val updated = flow.value.toMutableMap()
+            stuck.forEach { id ->
+                val cur = updated[id] ?: SandboxData(id = id)
+                updated[id] = cur.copy(paused = true)
+            }
+            flow.value = updated
+            file.write(SandboxCodec.encode(updated))
+            crashedFlow.value = stuck
+        }
+    }
 
     fun get(id: String): SandboxData = flow.value[id] ?: SandboxData(id = id)
 
     fun save(data: SandboxData) {
-        val next = flow.value + (data.id to data)
+        val safe = data.copy(html = SandboxCodec.clampHtml(data.html))
+        val next = flow.value + (safe.id to safe)
         flow.value = next
+        if (!safe.paused) crashedFlow.value = crashedFlow.value - safe.id
         file.write(SandboxCodec.encode(next))
+    }
+
+    fun beginLoad(id: String) {
+        val cur = guardPrefs.getStringSet(KEY_PENDING, emptySet()).orEmpty().toMutableSet()
+        if (cur.add(id)) guardPrefs.edit().putStringSet(KEY_PENDING, cur).commit()
+    }
+
+    fun finishLoad(id: String) {
+        val cur = guardPrefs.getStringSet(KEY_PENDING, emptySet()).orEmpty().toMutableSet()
+        if (cur.remove(id)) guardPrefs.edit().putStringSet(KEY_PENDING, cur).commit()
+    }
+
+    fun markCrashed(id: String) {
+        finishLoad(id)
+        crashedFlow.value = crashedFlow.value + id
+        val cur = get(id)
+        if (!cur.paused) save(cur.copy(paused = true))
     }
 
     fun togglePause(id: String) {
         val cur = get(id)
+        val unpausing = cur.paused
+        if (unpausing) crashedFlow.value = crashedFlow.value - id
         save(cur.copy(paused = !cur.paused))
     }
 
     fun toggleWeb(id: String) {
         val cur = get(id)
         save(cur.copy(allowWeb = !cur.allowWeb))
+    }
+
+    private companion object {
+        const val KEY_PENDING = "pending_loads"
     }
 }

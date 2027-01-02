@@ -100,7 +100,8 @@ def main():
 
     d.sh("input keyevent KEYCODE_HOME")
     time.sleep(3)
-    d.long_press(w // 2, h * 62 // 100)
+    ex, ey = d.empty_spot(w, h)
+    d.long_press(ex, ey)
     time.sleep(1.5)
     entry = d.find("Dynamic Island")
     if not d.check("home menu has Dynamic Island", entry is not None):

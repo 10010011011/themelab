@@ -439,7 +439,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
     LaunchedEffect(appState, cfg.drawer, cfg.taskbar, cfg.showAllAppsOnHome, LocalLab.current.orbit != null) {
         if (!appState.loaded) return@LaunchedEffect
         val installed = appState.all.map { it.key }
-        val missing = state.placedApps() - installed.toSet()
+        val missing = (state.placedApps() + state.removedFromHome) - installed.toSet()
         val (alive, dock) = withContext(Dispatchers.IO) {
             missing.filter { Lab.apps.isInstalled(it) }.toSet() to if (state.dock == null) Lab.apps.defaultDock(appState.all) else emptyList()
         }
@@ -455,7 +455,8 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
             val grid = next.config.grid
             val items = when {
                 isOrbit -> next.items
-                next.config.drawer == DrawerStyle.NONE || next.config.showAllAppsOnHome -> HomeLayout.syncApps(next.items, grid, installed, inDock + next.hidden)
+                next.config.drawer == DrawerStyle.NONE || next.config.showAllAppsOnHome ->
+                    HomeLayout.syncApps(next.items, grid, installed, inDock + next.hidden + next.removedFromHome)
                 next.config.addNewApps -> fresh.filter { it !in next.placedApps() }.fold(next.items) { all, key ->
                     HomeLayout.add(all, grid, ItemKind.APP, key, HomeLayout.appId(key))
                 }

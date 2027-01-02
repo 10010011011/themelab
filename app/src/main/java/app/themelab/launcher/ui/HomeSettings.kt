@@ -84,7 +84,7 @@ fun HomeSettings(store: HomeStore, appState: AppState, env: ItemEnv, actions: Ho
         when (page) {
             Page.HUB -> Hub(c, state.hidden.size, onPage = { page = it }, onScreen = onScreen)
             Page.HOME -> HomePage(c, ::set, state.pageCount, onScreen)
-            Page.DRAWER -> DrawerPage(c, ::set)
+            Page.DRAWER -> DrawerPage(c, ::set, state.removedFromHome.size) { store.update { it.copy(removedFromHome = emptySet()) } }
             Page.GESTURES -> GesturePage(c, ::set, actions)
             Page.LOOK -> LookPage(store, ::set)
             Page.HIDDEN -> HiddenPage(store, appState, env)
@@ -144,7 +144,7 @@ private fun HomePage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit, p
 }
 
 @Composable
-private fun DrawerPage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit) {
+private fun DrawerPage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit, removedCount: Int, onRestoreRemoved: () -> Unit) {
     Group {
         ChoiceRow(
             "Style",
@@ -154,8 +154,11 @@ private fun DrawerPage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit)
         SwitchRow(
             "Show all apps on home pages",
             c.showAllAppsOnHome,
-            "Places every app on your home pages while keeping the app drawer available.",
+            "Places every app on your home pages while keeping the app drawer available. Apps you remove stay removed.",
         ) { v -> set { it.copy(showAllAppsOnHome = v, orbitAll = v) } }
+        if (removedCount > 0 && (c.showAllAppsOnHome || c.drawer == DrawerStyle.NONE)) {
+            NavRow("Restore removed apps", "Bring back apps you removed from home pages", value = "$removedCount") { onRestoreRemoved() }
+        }
         ChoiceRow("Columns", listOf("3" to 3, "4" to 4, "5" to 5, "6" to 6), c.drawerCols) { v -> set { it.copy(drawerCols = v) } }
         SwitchRow("Suggested apps", c.suggestions, "A first row with the apps you open most. It is counted on the phone and stays there.") { v ->
             set { it.copy(suggestions = v) }

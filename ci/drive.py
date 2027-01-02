@@ -106,9 +106,26 @@ def check(name, ok, detail=""):
     return ok
 
 
+def empty_spot(w, h):
+    """Picks a wallpaper point on the home grid not covered by any app label or icon."""
+    boxes = [n["box"] for n in nodes() if n["text"] in KNOWN_LABELS or n["text"] in ("ThemeLab", "TMoble", "Voice Search", "YT Music")]
+    candidates = [
+        (w * 88 // 100, h * 75 // 100),  # bottom-right empty cell when 15 apps sit on page 0
+        (w * 94 // 100, h * 50 // 100),  # right margin
+        (w * 6 // 100, h * 50 // 100),   # left margin
+        (w // 2, h * 62 // 100),         # legacy center spot
+    ]
+    d = density()
+    for x, y in candidates:
+        if all(not (x1 - 12 * d <= x <= x2 + 12 * d and y1 - 56 * d <= y <= y2 + 12 * d) for x1, y1, x2, y2 in boxes):
+            return x, y
+    return candidates[0]
+
+
 def open_home_settings(w, h, page=None):
     """Long-press on an empty place, Home settings, and from there one of its pages."""
-    long_press(w // 2, h * 62 // 100)
+    ex, ey = empty_spot(w, h)
+    long_press(ex, ey)
     time.sleep(1.5)
     entry = find("Home settings")
     if not check("long-press on empty space shows the home menu", entry is not None):
@@ -174,7 +191,8 @@ def widgets(w, h):
     """Adds a real widget of the Clock app. Logged only: which widgets the image has is not under our control."""
     try:
         sh("appwidget grantbind --package app.themelab.launcher --user 0")
-        long_press(w // 2, h * 62 // 100)
+        ex, ey = empty_spot(w, h)
+        long_press(ex, ey)
         time.sleep(1.5)
         entry = find("Widgets")
         if not check("the home menu has Widgets", entry is not None):
@@ -208,6 +226,19 @@ def main():
     time.sleep(3)
     shot("b1-home")
     check("clock widget shows the time", any(re.fullmatch(r"\d{1,2}:\d{2}", n["text"]) for n in nodes()))
+    initial_clock = find("Clock", retries=2)
+    check("all-apps default puts Clock on home page", initial_clock is not None)
+    if initial_clock is not None:
+        gx, gy = icon_point(initial_clock)
+        long_press(gx, gy, 1300)
+        time.sleep(1.5)
+        rem = find("Remove from home")
+        if check("initial Clock can be removed from home", rem is not None):
+            tap(rem)
+            time.sleep(2)
+            sh("input keyevent KEYCODE_HOME")
+            time.sleep(1.5)
+            check("removed Clock stays gone", find("Clock", retries=1) is None)
 
     # 1. Add the Clock app from the drawer.
     sh(f"input swipe {w // 2} {h * 85 // 100} {w // 2} {h * 30 // 100} 300")
@@ -230,9 +261,10 @@ def main():
         return
     p0 = center(placed)
 
-    # 2. Drag it to another cell.
+    # 2. Drag it to an empty cell.
     gx, gy = icon_point(placed)
-    drag(gx, gy, min(w - 40, gx + w // 2), gy + h // 7)
+    tx, ty = empty_spot(w, h)
+    drag(gx, gy, tx, ty)
     time.sleep(1.5)
     shot("b4-moved")
     moved = find("Clock")

@@ -291,7 +291,8 @@ fun WeatherCardWidget(modifier: Modifier = Modifier) {
                     }
                 }
                 if (!report?.source.isNullOrBlank()) {
-                    Text(report!!.source, color = if (t.manga) Color(0xFF666666) else t.accent, fontSize = 10.sp)
+                    val label = report!!.source + if (ready?.stale == true) " · cached" else ""
+                    Text(label, color = if (t.manga) Color(0xFF666666) else t.accent, fontSize = 10.sp)
                 }
             }
         }
@@ -556,8 +557,10 @@ fun OwnTimerWidget(modifier: Modifier = Modifier) {
     val dim = themedInk(dim = true)
     val accent = if (t.manga) Color(0xFF0B0B0B) else t.accent
     val onAccent = if (t.manga) Color.White else t.onAccent
+    val context = LocalContext.current
     val links = LocalLinks.current
     val state by Lab.countdown.state.collectAsState()
+    val ringing by app.themelab.launcher.data.TimerAlert.ringing.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var nowMs by remember(state) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.running, lifecycle) {
@@ -574,6 +577,7 @@ fun OwnTimerWidget(modifier: Modifier = Modifier) {
     }
     val remaining = state.remaining(nowMs)
     val progress = if (state.durationMs > 0L) (remaining.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+    val exactOk = remember(state.running) { app.themelab.launcher.data.TimerAlert.canScheduleExact(context) }
 
     ThemedCard(modifier) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -584,31 +588,41 @@ fun OwnTimerWidget(modifier: Modifier = Modifier) {
                         drawCircle(dim.copy(alpha = 0.25f), size.minDimension / 2 - w / 2, style = Stroke(w))
                         drawArc(accent, -90f, progress * 360f, false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
                     }
-                    Icon(UiIcons.Hourglass, null, Modifier.size(18.dp), tint = accent)
+                    Icon(UiIcons.Hourglass, null, Modifier.size(18.dp), tint = if (ringing) t.danger else accent)
                 }
                 Column(Modifier.weight(1f).clickable {
                     links.name(Naming("Timer label", state.label, "Tea, workout...") { Lab.countdown.setLabel(it) })
                 }) {
                     Text(
-                        state.label.ifBlank { if (state.running) "Countdown" else if (state.active) "Paused" else "Own timer" },
-                        color = dim,
+                        if (ringing) "Time is up!" else state.label.ifBlank { if (state.running) "Countdown" else if (state.active) "Paused" else "Own timer" },
+                        color = if (ringing) t.danger else dim,
                         fontSize = 11.sp,
+                        fontWeight = if (ringing) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1,
                     )
                     Text(CountdownLogic.format(remaining), color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 }
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(accent).clickable { Lab.countdown.toggle() },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(if (state.running) UiIcons.Pause else UiIcons.Play, "Start or pause timer", Modifier.size(20.dp), tint = onAccent) }
-                if (state.active) {
+                if (ringing) {
                     Box(
-                        Modifier.size(34.dp).clip(CircleShape).background(dim.copy(alpha = 0.2f)).clickable { Lab.countdown.reset() },
+                        Modifier.clip(RoundedCornerShape(16.dp)).background(t.danger)
+                            .clickable { Lab.countdown.stopRinging() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
-                    ) { Icon(UiIcons.Close, "Reset timer", Modifier.size(18.dp), tint = ink) }
+                    ) { Text("Stop", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                } else {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(accent).clickable { Lab.countdown.toggle() },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(if (state.running) UiIcons.Pause else UiIcons.Play, "Start or pause timer", Modifier.size(20.dp), tint = onAccent) }
+                    if (state.active) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(dim.copy(alpha = 0.2f)).clickable { Lab.countdown.reset() },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(UiIcons.Close, "Reset timer", Modifier.size(18.dp), tint = ink) }
+                    }
                 }
             }
-            if (!state.active) {
+            if (!state.active && !ringing) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf(1, 5, 10, 15, 30, 60).forEach { m ->
                         val on = state.durationMs == m * 60_000L
@@ -627,6 +641,15 @@ fun OwnTimerWidget(modifier: Modifier = Modifier) {
                         contentAlignment = Alignment.Center,
                     ) { Text("+1", color = ink, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
                 }
+            } else if (state.running && !exactOk && !ringing) {
+                Text(
+                    "Inexact alarm · tap to allow exact wake-up",
+                    color = dim,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { links.ask(Perm.EXACT_ALARM) },
+                )
             }
         }
     }

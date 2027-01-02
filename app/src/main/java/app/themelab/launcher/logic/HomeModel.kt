@@ -148,6 +148,8 @@ data class HomeState(
     val dock: List<HomeItem>? = null,
     /** App keys that the drawer leaves out. */
     val hidden: Set<String> = emptySet(),
+    /** App keys the user removed from the home screen while showAllAppsOnHome is on. */
+    val removedFromHome: Set<String> = emptySet(),
     /** Names the user gave to apps, by app key. */
     val names: Map<String, String> = emptyMap(),
     /** How many pages there are, so that empty ones are remembered. Never less than the items need. */

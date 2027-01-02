@@ -131,7 +131,7 @@ fun WidgetLinksScreen(
                 "Auto uses Google Weather API if you enter a key below, then Open-Meteo (free, no key), then Breezy Weather.",
             ) { v ->
                 store.update { it.copy(config = it.config.copy(weatherSource = v)) }
-                WeatherSource.invalidate()
+                WeatherSource.markStale()
             }
             var coords by remember(config.skyPlace) { mutableStateOf(config.skyPlace) }
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -140,9 +140,11 @@ fun WidgetLinksScreen(
                 LabField(coords, "lat, lon", { coords = it })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LabButton("Save coords") {
-                        store.update { it.copy(config = it.config.copy(skyPlace = coords.trim())) }
-                        WeatherSource.invalidate()
-                        status = if (coords.isBlank()) "Using approximate device location." else "Saved location: ${coords.trim()}"
+                        val trimmed = coords.trim()
+                        val changed = trimmed != config.skyPlace.trim()
+                        store.update { it.copy(config = it.config.copy(skyPlace = trimmed)) }
+                        if (changed) WeatherSource.invalidate() else WeatherSource.markStale()
+                        status = if (trimmed.isBlank()) "Using approximate device location." else "Saved location: $trimmed"
                     }
                     LabButton("Allow location") { actions.ask(Perm.LOCATION) }
                     LabButton("Refresh", filled = true) {
@@ -152,7 +154,11 @@ fun WidgetLinksScreen(
                                 WeatherSource.fetch(context, config.weatherSource, config.skyPlace, forceRefresh = true)
                             }
                             status = when (res) {
-                                is WeatherSource.State.Ready -> "Updated (${res.report.source}): ${res.report.temp ?: "--"}° ${res.city}"
+                                is WeatherSource.State.Ready -> if (res.stale) {
+                                    "Offline or error — kept last reading (${res.report.source}): ${res.report.temp ?: "--"}° ${res.city}"
+                                } else {
+                                    "Updated (${res.report.source}): ${res.report.temp ?: "--"}° ${res.city}"
+                                }
                                 WeatherSource.State.NotAllowed -> "Allow location permission or enter lat, lon."
                                 WeatherSource.State.NotInstalled -> "Breezy Weather is not installed."
                                 WeatherSource.State.Empty -> "No weather data right now (offline or missing API key)."

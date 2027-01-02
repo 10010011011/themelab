@@ -81,6 +81,7 @@ object HomeCodec {
             dock.forEach { appendLine(itemLine("dock", it)) }
         }
         state.hidden.sorted().forEach { appendLine("hidden\t${Esc.enc(it)}") }
+        state.removedFromHome.sorted().forEach { appendLine("removed\t${Esc.enc(it)}") }
         state.names.toSortedMap().forEach { (key, name) -> appendLine("name\t${Esc.enc(key)}\t${Esc.enc(name)}") }
         c.widgetApps.toSortedMap().forEach { (target, pkg) -> if (pkg.isNotBlank()) appendLine("widgetApp\t${Esc.enc(target)}\t${Esc.enc(pkg)}") }
     }
@@ -163,8 +164,11 @@ object HomeCodec {
         val items = ArrayList<HomeItem>()
         val dock = ArrayList<HomeItem>()
         val hidden = LinkedHashSet<String>()
+        val removedFromHome = LinkedHashSet<String>()
         val names = LinkedHashMap<String, String>()
         val widgetApps = LinkedHashMap<String, String>()
+        var hasAllAppsOnHome = false
+        var hasOrbitAll = false
         var dockSet = false
         var pages = 1
         var mainPage = 0
@@ -174,6 +178,7 @@ object HomeCodec {
                 line.startsWith("item\t") -> item(line)?.let { items += it }
                 line.startsWith("dock\t") -> item(line)?.let { dock += it }
                 line.startsWith("hidden\t") -> hidden += Esc.dec(line.substringAfter('\t'))
+                line.startsWith("removed\t") -> removedFromHome += Esc.dec(line.substringAfter('\t'))
                 line.startsWith("name\t") -> {
                     val p = line.split('\t')
                     if (p.size == 3) names[Esc.dec(p[1])] = Esc.dec(p[2])
@@ -194,12 +199,23 @@ object HomeCodec {
                         "dockSet" -> dockSet = value == "1"
                         "pages" -> pages = value.toIntOrNull()?.coerceIn(1, 100) ?: 1
                         "mainPage" -> mainPage = value.toIntOrNull()?.coerceIn(0, 99) ?: 0
+                        "allAppsOnHome" -> {
+                            hasAllAppsOnHome = true
+                            config = option(config, key, value)
+                        }
+                        "orbitAll" -> {
+                            hasOrbitAll = true
+                            config = option(config, key, value)
+                        }
                         else -> config = option(config, key, value)
                     }
                 }
             }
         }
+        // Saved layouts from before these settings existed must not flood the home screen on upgrade.
+        if (!hasAllAppsOnHome) config = config.copy(showAllAppsOnHome = false)
+        if (!hasOrbitAll) config = config.copy(orbitAll = false)
         if (widgetApps.isNotEmpty()) config = config.copy(widgetApps = widgetApps)
-        return HomeState(config, items, if (dockSet) dock else null, hidden, names, pages, mainPage)
+        return HomeState(config, items, if (dockSet) dock else null, hidden, removedFromHome, names, pages, mainPage)
     }
 }

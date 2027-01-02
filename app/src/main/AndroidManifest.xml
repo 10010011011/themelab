@@ -11,6 +11,7 @@
     <!-- Given at install, without a question. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -21,6 +22,8 @@
         tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Asked for when the user switches on what needs it. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -109,6 +112,14 @@
         <!-- Ends a pause at midnight. -->
         <receiver
             android:name=".data.PauseReceiver"
+            android:exported="false" />
+
+        <!-- Fires and silences Own timer alarms even with the screen off. -->
+        <receiver
+            android:name=".data.TimerAlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".data.TimerStopReceiver"
             android:exported="false" />
 
         <service

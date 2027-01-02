@@ -7,11 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import app.themelab.launcher.HomeRole
 import app.themelab.launcher.Lab
+import app.themelab.launcher.data.TimerAlert
 import app.themelab.launcher.data.WeatherSource
 import app.themelab.launcher.island.IslandAccessibilityService
 import app.themelab.launcher.island.IslandNotificationListener
@@ -41,6 +43,15 @@ enum class Perm(
         main = true,
     ),
     BATTERY("Run in the background", "Keeps battery saving from stopping the island after a while.", main = true),
+    TIMER_ALERTS(
+        "Timer notifications",
+        "Shows a notification with a Stop button when Own timer finishes while the screen is off.",
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null,
+    ),
+    EXACT_ALARM(
+        "Exact alarms",
+        "Lets Own timer ring right on time even when the screen is off.",
+    ),
     LOCATION("Approximate location", "Used only when fetching weather for your current area instead of manual coordinates.", Manifest.permission.ACCESS_COARSE_LOCATION),
     NEARBY("Nearby devices", "Shows the name and battery of headphones and watches when they connect.", Manifest.permission.BLUETOOTH_CONNECT),
     CALENDAR("Calendar", "Your next event under the clock, in the calendar widget, and on the island shortly before it starts.", Manifest.permission.READ_CALENDAR),
@@ -69,6 +80,8 @@ object Permissions {
         Perm.NOTIFICATIONS -> NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
         Perm.ACCESSIBILITY -> isServiceOn(context)
         Perm.BATTERY -> context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+        Perm.TIMER_ALERTS -> TimerAlert.canNotify(context)
+        Perm.EXACT_ALARM -> TimerAlert.canScheduleExact(context)
         Perm.USAGE -> Lab.screenTime.allowed()
         else -> p.runtime != null && context.checkSelfPermission(p.runtime) == PackageManager.PERMISSION_GRANTED
     }
@@ -100,6 +113,7 @@ object Permissions {
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, own(context)),
             Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
         )
+        Perm.EXACT_ALARM -> listOf(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, own(context)), appDetails(context))
         Perm.USAGE -> listOf(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, own(context)), Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
         else -> listOf(appDetails(context))
     }

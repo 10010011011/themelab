@@ -78,7 +78,7 @@ class HomeStore(context: Context) {
     fun undo() {
         val old = before ?: return
         before = null
-        update { it.copy(items = old.items, dock = old.dock, hidden = old.hidden, names = old.names, pages = old.pages) }
+        update { it.copy(items = old.items, dock = old.dock, hidden = old.hidden, removedFromHome = old.removedFromHome, names = old.names, pages = old.pages) }
     }
 
     fun export(): String = HomeCodec.encode(state)

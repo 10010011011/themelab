@@ -10,12 +10,13 @@ data class SandboxData(
     val id: String,
     val title: String = "Web Sandbox",
     val html: String = SandboxSamples.PIXEL_FIRE,
-    val allowWeb: Boolean = true,
+    val allowWeb: Boolean = false,
     val paused: Boolean = false,
 )
 
 object SandboxPolicy {
     const val BASE_URL = "https://sandbox.themelab.local/"
+    const val MAX_HTML_BYTES = 512 * 1024
 
     /**
      * Decides whether the sandbox WebView may navigate to [url].
@@ -68,10 +69,16 @@ object SandboxPolicy {
 object SandboxCodec {
     private const val HEADER = "themelab-sandbox v1"
 
+    fun clampHtml(html: String): String {
+        val bytes = html.encodeToByteArray()
+        if (bytes.size <= SandboxPolicy.MAX_HTML_BYTES) return html
+        return bytes.decodeToString(0, SandboxPolicy.MAX_HTML_BYTES)
+    }
+
     fun encode(items: Map<String, SandboxData>): String = buildString {
         appendLine(HEADER)
         items.toSortedMap().forEach { (id, data) ->
-            val b64 = Base64.getEncoder().encodeToString(data.html.encodeToByteArray())
+            val b64 = Base64.getEncoder().encodeToString(clampHtml(data.html).encodeToByteArray())
             appendLine("sb\t${Esc.enc(id)}\t${Esc.enc(data.title)}\t${if (data.allowWeb) 1 else 0}\t${if (data.paused) 1 else 0}\t$b64")
         }
     }
@@ -88,7 +95,10 @@ object SandboxCodec {
             val title = Esc.dec(p[2]).ifBlank { "Web Sandbox" }
             val allowWeb = p[3] != "0"
             val paused = p[4] == "1"
-            val html = runCatching { Base64.getDecoder().decode(p[5]).decodeToString() }.getOrDefault("")
+            val html = runCatching {
+                val raw = Base64.getDecoder().decode(p[5])
+                if (raw.size > SandboxPolicy.MAX_HTML_BYTES) raw.decodeToString(0, SandboxPolicy.MAX_HTML_BYTES) else raw.decodeToString()
+            }.getOrDefault("")
             if (id.isNotEmpty()) out[id] = SandboxData(id, title, html, allowWeb, paused)
         }
         return out

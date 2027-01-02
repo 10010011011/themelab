@@ -38,7 +38,10 @@ class HomeMenus(
         is MenuTarget.Home -> home()
         is MenuTarget.InDrawer -> app(target.app, inDrawer = true, remove = null)
         is MenuTarget.InFolder -> app(target.app, inDrawer = false) {
-            store.updateWithUndo { s -> tidy(Folders.take(s, target.folderId, target.app.key)) }
+            store.updateWithUndo { s ->
+                val taken = Folders.take(s, target.folderId, target.app.key)
+                tidy(taken.copy(removedFromHome = taken.removedFromHome + target.app.key))
+            }
             removed("Taken out of the folder")
         }
         is MenuTarget.Item -> item(target.item)
@@ -180,7 +183,12 @@ class HomeMenus(
             onAdded(existing.id)
             return
         }
-        store.update { s -> s.copy(items = HomeLayout.addItem(s.items, s.config.grid, HomeItem(id, ItemKind.APP, a.key, 0, 0, 0), page())) }
+        store.update { s ->
+            s.copy(
+                items = HomeLayout.addItem(s.items, s.config.grid, HomeItem(id, ItemKind.APP, a.key, 0, 0, 0), page()),
+                removedFromHome = s.removedFromHome - a.key,
+            )
+        }
         onAdded(id)
     }
 

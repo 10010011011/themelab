@@ -103,11 +103,38 @@ class HomeLayoutTest {
 
     @Test
     fun codecRoundTripsAndSkipsJunk() {
-        val state = HomeState(HomeConfig(5, 7, false, DrawerStyle.SIDE_TRAY), listOf(clock, app("a", 1, 2, 3)))
+        val state = HomeState(HomeConfig(5, 7, false, DrawerStyle.SIDE_TRAY), listOf(clock, app("a", 1, 2, 3)), removedFromHome = setOf("b"))
         assertEquals(state, HomeCodec.decode(HomeCodec.encode(state)))
         assertNull(HomeCodec.decode("cols=5\n"))
         val junk = "themelab-home v1\ncols=99\nrows=x\nwhat=ever\nitem\tAPP\tshort\n" +
             "item\tAPP\ti\tr\t0\t0\tz\t1\t1\nitem\tBOGUS\ti\tr\t0\t0\t0\t1\t1\nitem\tAPP\ti\tr\t0\t1\t2\t1\t1\n"
-        assertEquals(HomeState(HomeConfig(), listOf(HomeItem("i", ItemKind.APP, "r", 0, 1, 2))), HomeCodec.decode(junk))
+        // Legacy layouts without allAppsOnHome/orbitAll must keep both off so upgrades never flood pages.
+        assertEquals(
+            HomeState(HomeConfig(showAllAppsOnHome = false, orbitAll = false), listOf(HomeItem("i", ItemKind.APP, "r", 0, 1, 2))),
+            HomeCodec.decode(junk),
+        )
+    }
+
+    @Test
+    fun upgradeFromOldLayoutDoesNotFloodAndRemovedAppsStayGone() {
+        val old = "themelab-home v1\ncols=4\nrows=6\ndrawer=SWIPE_UP\nitem\tAPP\tapp:a\ta\t0\t0\t0\t1\t1\n"
+        val decoded = HomeCodec.decode(old)!!
+        assertEquals(false, decoded.config.showAllAppsOnHome)
+        assertEquals(false, decoded.config.orbitAll)
+        assertEquals(listOf("app:a"), decoded.items.map { it.id })
+
+        val fresh = HomeState(HomeConfig(), listOf(app("a", 0, 0, 0), app("b", 0, 1, 0)))
+        val afterRemove = HomeOps.remove(fresh, "b")
+        assertEquals(setOf("b"), afterRemove.removedFromHome)
+        val synced = HomeLayout.syncApps(afterRemove.items, fresh.config.grid, listOf("a", "b", "c"), afterRemove.removedFromHome)
+        assertEquals(listOf("a", "app:c"), synced.map { it.id })
+
+        val afterDragRemove = HomeOps.drop(fresh, DragOrigin.Grid, app("a", 0, 0, 0), Hover.Remove, "", "")!!
+        assertEquals(setOf("a"), afterDragRemove.removedFromHome)
+        val reAdded = HomeOps.drop(afterDragRemove, DragOrigin.Outside, app("a", 0, 0, 0), Hover.Cell(0, 2, 0), "", "")!!
+        assertEquals(emptySet<String>(), reAdded.removedFromHome)
+
+        val pruned = Reconcile.apps(afterRemove, listOf("a", "c")) { false }
+        assertEquals(emptySet<String>(), pruned.removedFromHome)
     }
 }
