@@ -166,7 +166,7 @@ object WeatherSource {
 
     private suspend fun readOpenMeteo(context: Context, manualPlace: String): State {
         val place = resolvePlace(context, manualPlace) ?: return if (hasLocation(context)) State.Empty else State.NotAllowed
-        val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}" +
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}" +
             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,surface_pressure,wind_speed_10m,weather_code" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=4"
         val body = httpGet(url) ?: return State.Empty
@@ -179,10 +179,10 @@ object WeatherSource {
         if (apiKey.isBlank()) return State.Empty
         val place = resolvePlace(context, manualPlace) ?: return if (hasLocation(context)) State.Empty else State.NotAllowed
         val curUrl = "https://weather.googleapis.com/v1/currentConditions:lookup" +
-            "?key=${Uri.encode(apiKey)}&location.latitude=${place.lat}&location.longitude=${place.lon}&unitsSystem=METRIC"
+            "?key=${Uri.encode(apiKey)}&location.latitude=${place.latitude}&location.longitude=${place.longitude}&unitsSystem=METRIC"
         val curBody = httpGet(curUrl) ?: return State.Empty
         val dayUrl = "https://weather.googleapis.com/v1/forecast/days:lookup" +
-            "?key=${Uri.encode(apiKey)}&location.latitude=${place.lat}&location.longitude=${place.lon}&days=3&unitsSystem=METRIC"
+            "?key=${Uri.encode(apiKey)}&location.latitude=${place.latitude}&location.longitude=${place.longitude}&days=3&unitsSystem=METRIC"
         val dayBody = httpGet(dayUrl)
         val report = WeatherData.parseGoogleWeather(curBody, dayBody, LocalDate.now()) ?: return State.Empty
         val city = resolveCity(context, place)
@@ -242,10 +242,10 @@ object WeatherSource {
 
     @Suppress("DEPRECATION")
     private fun resolveCity(context: Context, place: SkyMath.Place): String {
-        val fallback = "%.2f, %.2f".format(Locale.ROOT, place.lat, place.lon)
+        val fallback = "%.2f, %.2f".format(Locale.ROOT, place.latitude, place.longitude)
         return runCatching {
             if (!Geocoder.isPresent()) return fallback
-            val addr = Geocoder(context, Locale.getDefault()).getFromLocation(place.lat, place.lon, 1)?.firstOrNull()
+            val addr = Geocoder(context, Locale.getDefault()).getFromLocation(place.latitude, place.longitude, 1)?.firstOrNull()
             addr?.locality ?: addr?.subAdminArea ?: addr?.adminArea ?: fallback
         }.getOrDefault(fallback).also { prefs?.lastCity = it }
     }
@@ -255,7 +255,7 @@ object WeatherSource {
             put("key", c.key)
             put("at", c.fetchedAtMs)
             put("city", c.city)
-            c.place?.let { put("lat", it.lat); put("lon", it.lon) }
+            c.place?.let { put("lat", it.latitude); put("lon", it.longitude) }
             put("temp", c.report.temp ?: JSONObject.NULL)
             put("feels", c.report.feels ?: JSONObject.NULL)
             put("code", c.report.code)

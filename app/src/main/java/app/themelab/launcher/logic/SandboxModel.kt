@@ -53,9 +53,9 @@ object SandboxPolicy {
         val body = html.trim()
         return if (body.contains("<html", ignoreCase = true)) {
             if (body.contains("<head", ignoreCase = true)) {
-                body.replaceFirst(Regex("<head[^>]*>", RegexOption.IGNORE_CASE)) { "${it.value}\n$csp" }
+                Regex("<head[^>]*>", RegexOption.IGNORE_CASE).replaceFirst(body) { "${it.value}\n$csp" }
             } else {
-                body.replaceFirst(Regex("<html[^>]*>", RegexOption.IGNORE_CASE)) { "${it.value}\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$csp</head>" }
+                Regex("<html[^>]*>", RegexOption.IGNORE_CASE).replaceFirst(body) { "${it.value}\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$csp</head>" }
             }
         } else {
             """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">$csp<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0e0e12;color:#f4f4f6;font-family:system-ui,sans-serif;}</style></head><body>$body</body></html>"""
