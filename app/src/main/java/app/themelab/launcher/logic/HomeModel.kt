@@ -96,8 +96,14 @@ data class HomeConfig(
     val chipApp: String = "",
     /** The part of the screen the arrangement keeps clear, painted by hand; empty goes by the theme's picture. */
     val orbitMask: String = "",
+    /** Show every installed non-hidden app on home pages while keeping the app drawer on. */
+    val showAllAppsOnHome: Boolean = true,
     /** Gather every installed app round the subject, not only those on the home screen. */
-    val orbitAll: Boolean = false,
+    val orbitAll: Boolean = true,
+    /** Weather provider: auto, open_meteo, google, or breezy. */
+    val weatherSource: String = "auto",
+    /** Optional linked app package per [WidgetTarget.id] (e.g. music -> app.sonora.player). */
+    val widgetApps: Map<String, String> = emptyMap(),
     /** When the Manga theme turns the page, how, and every how many minutes; empty and 0 take the defaults. */
     val panelTrigger: String = "",
     val panelFlip: String = "",

@@ -76,7 +76,15 @@ class HomeMenus(
                 val pkg = ShortcutRef.decode(item.ref)?.pkg.orEmpty()
                 MenuSpec(nameOf(item, env), quick = listOf(entry("App info", UiIcons.Info) { actions.appInfo(pkg) }), lines = listOfNotNull(selectEntry(item.id).takeIf { !orbit }, removeEntry))
             }
-            ItemKind.WIDGET -> MenuSpec(NativeWidgets.label(item.ref), quick = listOf(resize), lines = listOf(removeEntry))
+            ItemKind.WIDGET -> {
+                val target = app.themelab.launcher.logic.WidgetLinks.targetForWidget(item.ref)
+                val quick = buildList {
+                    add(resize)
+                    if (item.ref == "sandbox") add(entry("Edit HTML/JS", UiIcons.Edit) { ui.screen = Screen.SandboxEditor(item.id) })
+                    if (target != null) add(entry("Linked app", UiIcons.Open) { ui.screen = Screen.WidgetLinks(target) })
+                }
+                MenuSpec(NativeWidgets.label(item.ref), quick = quick, lines = listOf(removeEntry))
+            }
             ItemKind.APPWIDGET -> {
                 val info = env.widgets?.info(item.widgetId)
                 val quick = buildList {

@@ -41,7 +41,7 @@ class NewFeaturesTest {
     private val clock = HomeItem("w:clock", ItemKind.WIDGET, "clock", 0, 0, 0, 4, 2)
     private val apps by lazy { listOf("Ada", "Bob", "Cat", "Dan").map { home.app(it) } }
 
-    private fun start(config: HomeConfig = HomeConfig()) = home.start(
+    private fun start(config: HomeConfig = HomeConfig(showAllAppsOnHome = false)) = home.start(
         apps,
         listOf(clock, home.icon("Ada", 0, 0, 3), home.icon("Bob", 0, 1, 3), home.icon("Cat", 0, 3, 5), home.icon("Dan", 1, 0, 0)),
         dock = emptyList(), config = config,

@@ -436,7 +436,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
 
     // Keep the layout in step with the installed apps, fill the dock once, and give new apps an icon if that is wanted.
     var known by remember { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(appState, cfg.drawer, cfg.taskbar) {
+    LaunchedEffect(appState, cfg.drawer, cfg.taskbar, cfg.showAllAppsOnHome, LocalLab.current.orbit != null) {
         if (!appState.loaded) return@LaunchedEffect
         val installed = appState.all.map { it.key }
         val missing = state.placedApps() - installed.toSet()
@@ -445,6 +445,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
         }
         val fresh = known?.let { installed.toSet() - it }.orEmpty()
         known = installed.toSet()
+        val isOrbit = Lab.theme().orbit != null
         store.update { s ->
             // Whatever turned up only now was not checked, so it is kept until the next round.
             var next = Reconcile.apps(s, installed) { it in alive || it !in missing }
@@ -453,7 +454,8 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
             val inDock = if (next.config.taskbar) next.dock.orEmpty().flatMap { listOf(it.ref) + it.children }.toSet() else emptySet()
             val grid = next.config.grid
             val items = when {
-                next.config.drawer == DrawerStyle.NONE -> HomeLayout.syncApps(next.items, grid, installed, inDock + next.hidden)
+                isOrbit -> next.items
+                next.config.drawer == DrawerStyle.NONE || next.config.showAllAppsOnHome -> HomeLayout.syncApps(next.items, grid, installed, inDock + next.hidden)
                 next.config.addNewApps -> fresh.filter { it !in next.placedApps() }.fold(next.items) { all, key ->
                     HomeLayout.add(all, grid, ItemKind.APP, key, HomeLayout.appId(key))
                 }
@@ -525,6 +527,8 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
             best != null
         },
         panels = { ui.panels = true },
+        editSandbox = { id -> ui.screen = Screen.SandboxEditor(id) },
+        linkWidget = { target -> ui.screen = Screen.WidgetLinks(target) },
     )
     val lab = LocalLab.current
     val panelHost = LocalContext.current
@@ -620,7 +624,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                         onEnd = { p, v -> if (useGoogle) feed?.endScroll() else panel.settle(swipeOpens(p, v)) },
                     )
                     .homeSwipes(
-                        blocked = { drag.busy || widgets.ownsVertical || drawer.isOpen || ui.resizeId != null },
+                        blocked = { drag.busy || widgets.ownsVertical || Lab.sandboxTouch || drawer.isOpen || ui.resizeId != null },
                         onUp = { if (swipe.drawer == DrawerStyle.SWIPE_UP) drawer.dragBy(it) },
                         onUpEnd = { if (swipe.drawer == DrawerStyle.SWIPE_UP) drawer.settle(it) },
                         onDown = { gesture(swipe.swipeDown) },
@@ -1034,6 +1038,8 @@ private fun Screens(
             Screen.Island -> IslandSettingsScreen(onClose = close, onPermissions = { ui.screen = Screen.Permissions })
             Screen.Permissions -> PermissionScreen(actions, onClose = close)
             Screen.Pages -> PageEditor(store, env, onOpenPage, onClose = close)
+            is Screen.WidgetLinks -> WidgetLinksScreen(store, appState, env, actions, initialTarget = s.target, onClose = close)
+            is Screen.SandboxEditor -> SandboxEditorScreen(s.itemId, onClose = close)
             is Screen.Widgets -> WidgetPicker(
                 s.pkg, Lab.widgets, widgetVersion, env.config.grid, drag.cell, onAdd, onLift, onClose = close,
             )

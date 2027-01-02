@@ -68,6 +68,10 @@ class HomeLinks(
     val launch: (String) -> Boolean = { false },
     /** Opens the Manga theme's page settings. */
     val panels: () -> Unit = {},
+    /** Opens the HTML/JS editor for a Web Sandbox widget instance. */
+    val editSandbox: (String) -> Unit = {},
+    /** Opens the Widget & app links settings for a target category. */
+    val linkWidget: (app.themelab.launcher.logic.WidgetTarget) -> Unit = {},
 )
 
 val LocalLinks = staticCompositionLocalOf { HomeLinks() }
@@ -90,6 +94,8 @@ sealed interface Screen {
     data object Island : Screen
     data object Permissions : Screen
     data object Pages : Screen
+    data class WidgetLinks(val target: app.themelab.launcher.logic.WidgetTarget? = null) : Screen
+    data class SandboxEditor(val itemId: String) : Screen
 
     /** The widget picker, for one app or for all. */
     data class Widgets(val pkg: String?) : Screen

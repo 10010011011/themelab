@@ -154,7 +154,7 @@ fun swipeOpens(progress: Float, velocityX: Float): Boolean = velocityX > FLING |
 
 /**
  * The page on the left when Google's panel cannot be had: what is going on now, from what is on the phone.
- * ThemeLab has no internet permission, so there is no news here. A swipe never opens another app; the button does.
+ * A swipe never opens another app; the button does.
  */
 @Composable
 fun GlancePanel(

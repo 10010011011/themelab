@@ -174,7 +174,7 @@ private fun Preview(e: WidgetEntry, widgets: WidgetController, spanX: Int, spanY
     val live = remember(e) { info?.let { widgets.livePreview(context, it) } }
     val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, e) { if (info != null && live == null) value = widgets.preview(info) }
     when {
-        e.nativeRef != null -> Box(Modifier.requiredSize(natural.width.dp, natural.height.dp).scale(k)) { NativeWidget(e.nativeRef) }
+        e.nativeRef != null -> Box(Modifier.requiredSize(natural.width.dp, natural.height.dp).scale(k)) { NativeWidget(e.nativeRef, preview = true) }
         live != null -> AndroidView({ live }, Modifier.requiredSize(natural.width.dp, natural.height.dp).scale(k).clip(t.widgetShape))
         picture != null -> picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         else -> Icon(UiIcons.Widgets, null, Modifier.size(40.dp), tint = t.textDim)

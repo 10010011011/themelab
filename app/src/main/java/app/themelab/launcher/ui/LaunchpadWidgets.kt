@@ -214,9 +214,9 @@ fun ConsoleWidget(modifier: Modifier = Modifier) {
     val (free, alarm) = rememberReading<Pair<Long, Long?>>(0L to null, 20_000, Unit) { figures(context) }
     val weather = rememberWeather()
     val connected by IslandHub.listenerConnected.collectAsState()
-    val island by IslandHub.ui.collectAsState()
+    val (music, preferredMusicPkg) = rememberLinkedMusic()
     val dots by IslandHub.dots.collectAsState()
-    val music = island.activities.firstOrNull { it.id == MediaLogic.ID }
+    val targetMusicName = preferredMusicPkg?.let { if (it == app.themelab.launcher.logic.WidgetLinks.SONORA_PKG) "Sonora" else appLabel(context, it) }
     var wink by remember { mutableStateOf(false) }
     LaunchedEffect(wink) {
         if (wink) {
@@ -232,7 +232,7 @@ fun ConsoleWidget(modifier: Modifier = Modifier) {
         when {
             music != null -> IslandHub.performAction(music.id, action)
             !connected -> links.ask(Perm.NOTIFICATIONS)
-            else -> links.open(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
+            else -> WidgetOpeners.music(context, links, preferredMusicPkg)
         }
     }
 
@@ -248,12 +248,12 @@ fun ConsoleWidget(modifier: Modifier = Modifier) {
             )
             Box(
                 Modifier.align(Alignment.TopEnd).size((110 * s).dp, (34 * s).dp)
-                    .clickable(onClickLabel = "Calendar") { links.open(calendarAt(System.currentTimeMillis())) },
+                    .clickable(onClickLabel = "Calendar") { WidgetOpeners.calendar(context, links) },
             )
 
             Type(
                 SkyMath.clock(now.hour * 60 + now.minute, use24), 53f * s,
-                Modifier.at(11f, 50f, s).clickable { links.open(Intent(AlarmClock.ACTION_SHOW_ALARMS)) },
+                Modifier.at(11f, 50f, s).clickable { WidgetOpeners.clock(context, links) },
             )
             BlinkingFace(Face.mood(charge.percent, charge.charging), wink, Modifier.at(200f, 63f, s).size((42 * s).dp).clickable { wink = true })
             Column(Modifier.align(Alignment.TopEnd).padding(end = (12 * s).dp).offset(y = (56 * s).dp), horizontalAlignment = Alignment.End) {
@@ -264,26 +264,22 @@ fun ConsoleWidget(modifier: Modifier = Modifier) {
                         Type(value, 12f * s)
                     }
                 }
-                figure("BATT", "${charge.percent}%") { links.open(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
+                figure("BATT", "${charge.percent}%") { WidgetOpeners.battery(context, links) }
                 figure("RAM", FetchFormat.gigabytes(free) + " FREE") {}
-                figure("ALARM", alarm?.let { clockOf(it, use24) } ?: "NONE") { links.open(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
+                figure("ALARM", alarm?.let { clockOf(it, use24) } ?: "NONE") { WidgetOpeners.clock(context, links) }
             }
 
             val ready = weather as? WeatherSource.State.Ready
             val report = ready?.report
             val act: () -> Unit = when (weather) {
-                WeatherSource.State.NotInstalled -> ({ links.open(Intent(Intent.ACTION_VIEW, Uri.parse(BREEZY))) })
-                WeatherSource.State.NotAllowed -> ({ links.ask(Perm.WEATHER) })
-                else -> ({
-                    context.packageManager.getLaunchIntentForPackage(WeatherSource.PACKAGE)?.let(links.open)
-                    Unit
-                })
+                WeatherSource.State.NotAllowed -> ({ links.ask(Perm.LOCATION) })
+                else -> ({ WidgetOpeners.weather(context, links) })
             }
             val headline = when (weather) {
                 is WeatherSource.State.Ready -> weather.report.text.ifBlank { weather.report.code.replace('_', ' ') }
                 WeatherSource.State.NotInstalled -> "needs Breezy Weather"
-                WeatherSource.State.NotAllowed -> "tap to allow weather"
-                WeatherSource.State.Empty -> "open Breezy Weather"
+                WeatherSource.State.NotAllowed -> "tap to allow location"
+                WeatherSource.State.Empty -> "open weather"
             }
             fun degrees(value: Int?) = if (value == null) "--" else "$value°"
             Row(Modifier.at(11f, 112f, s).clickable(onClick = act)) {
@@ -334,11 +330,11 @@ fun ConsoleWidget(modifier: Modifier = Modifier) {
             TransportKey(Key.NEXT, "Next", 98f, s) { player("next") }
             Column(
                 Modifier.at(154f, 256f, s).width(cardWidth - (166 * s).dp).clickable {
-                    if (music != null) IslandHub.open(music) else player("toggle")
+                    if (music != null) { if (!IslandHub.open(music)) WidgetOpeners.music(context, links, preferredMusicPkg) } else player("toggle")
                 },
             ) {
-                val title = music?.title ?: if (connected) "Nothing playing" else "Music controls"
-                val artist = music?.subtitle ?: if (connected) "Play opens your music app" else "Tap to allow"
+                val title = music?.title ?: if (connected) "Nothing playing" else (targetMusicName ?: "Music controls")
+                val artist = music?.subtitle ?: if (connected) "Play opens ${targetMusicName ?: "your music app"}" else "Tap to allow"
                 Type(title.uppercase(Locale.ENGLISH), 11f * s, spacing = 0.08f)
                 Caption(artist.uppercase(Locale.ENGLISH), s, spacing = 0.1f)
             }

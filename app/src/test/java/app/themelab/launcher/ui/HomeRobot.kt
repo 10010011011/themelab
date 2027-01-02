@@ -61,7 +61,7 @@ class HomeRobot(val rule: ComposeContentTestRule) {
 
     fun app(name: String, color: Int = COLORS[Math.floorMod(name.hashCode(), COLORS.size)]) = AppInfo(name, component(name), picture(name, color), category = 4)
 
-    fun start(apps: List<AppInfo>, items: List<HomeItem>, dock: List<HomeItem> = emptyList(), config: HomeConfig = HomeConfig()) {
+    fun start(apps: List<AppInfo>, items: List<HomeItem>, dock: List<HomeItem> = emptyList(), config: HomeConfig = HomeConfig(showAllAppsOnHome = false)) {
         store.update { HomeState(config, items, dock) }
         rule.mainClock.autoAdvance = false
         rule.setContent {

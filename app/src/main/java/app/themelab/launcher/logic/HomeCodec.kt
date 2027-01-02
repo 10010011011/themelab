@@ -45,7 +45,9 @@ object HomeCodec {
         if (c.osName.isNotEmpty()) appendLine("osName=${Esc.enc(c.osName)}")
         if (c.chipApp.isNotEmpty()) appendLine("chipApp=${Esc.enc(c.chipApp)}")
         if (c.orbitMask.isNotEmpty()) appendLine("orbitMask=${c.orbitMask}")
-        if (c.orbitAll) appendLine("orbitAll=true")
+        appendLine("allAppsOnHome=${flag(c.showAllAppsOnHome)}")
+        appendLine("orbitAll=${flag(c.orbitAll)}")
+        if (c.weatherSource != "auto") appendLine("weatherSource=${Esc.enc(c.weatherSource)}")
         if (c.panelTrigger.isNotEmpty()) appendLine("panelTrigger=${c.panelTrigger}")
         if (c.panelFlip.isNotEmpty()) appendLine("panelFlip=${c.panelFlip}")
         if (c.panelMinutes > 0) appendLine("panelMinutes=${c.panelMinutes}")
@@ -80,6 +82,7 @@ object HomeCodec {
         }
         state.hidden.sorted().forEach { appendLine("hidden\t${Esc.enc(it)}") }
         state.names.toSortedMap().forEach { (key, name) -> appendLine("name\t${Esc.enc(key)}\t${Esc.enc(name)}") }
+        c.widgetApps.toSortedMap().forEach { (target, pkg) -> if (pkg.isNotBlank()) appendLine("widgetApp\t${Esc.enc(target)}\t${Esc.enc(pkg)}") }
     }
 
     private fun item(line: String): HomeItem? {
@@ -122,7 +125,9 @@ object HomeCodec {
             "osName" -> c.copy(osName = Esc.dec(value))
             "chipApp" -> c.copy(chipApp = Esc.dec(value))
             "orbitMask" -> c.copy(orbitMask = value)
-            "orbitAll" -> c.copy(orbitAll = value == "true")
+            "allAppsOnHome" -> c.copy(showAllAppsOnHome = value != "0" && value != "false")
+            "orbitAll" -> c.copy(orbitAll = value == "true" || value == "1")
+            "weatherSource" -> c.copy(weatherSource = WeatherProvider.of(Esc.dec(value)).id)
             "panelTrigger" -> c.copy(panelTrigger = value)
             "panelFlip" -> c.copy(panelFlip = value)
             "panelMinutes" -> n?.let { c.copy(panelMinutes = it.coerceIn(0, 240)) } ?: c
@@ -159,6 +164,7 @@ object HomeCodec {
         val dock = ArrayList<HomeItem>()
         val hidden = LinkedHashSet<String>()
         val names = LinkedHashMap<String, String>()
+        val widgetApps = LinkedHashMap<String, String>()
         var dockSet = false
         var pages = 1
         var mainPage = 0
@@ -171,6 +177,13 @@ object HomeCodec {
                 line.startsWith("name\t") -> {
                     val p = line.split('\t')
                     if (p.size == 3) names[Esc.dec(p[1])] = Esc.dec(p[2])
+                }
+                line.startsWith("widgetApp\t") -> {
+                    val p = line.split('\t')
+                    if (p.size == 3) {
+                        val pkg = Esc.dec(p[2]).trim()
+                        if (pkg.isNotEmpty()) widgetApps[Esc.dec(p[1])] = pkg
+                    }
                 }
                 else -> {
                     val eq = line.indexOf('=')
@@ -186,6 +199,7 @@ object HomeCodec {
                 }
             }
         }
+        if (widgetApps.isNotEmpty()) config = config.copy(widgetApps = widgetApps)
         return HomeState(config, items, if (dockSet) dock else null, hidden, names, pages, mainPage)
     }
 }

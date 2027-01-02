@@ -297,7 +297,7 @@ fun MangaClockWidget(modifier: Modifier = Modifier) {
     val empty = remember(version) { PanelStore.list(context).isEmpty() }
     val date = now.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)).uppercase(Locale.ENGLISH)
     val hour = if (use24) "%02d".format(now.hour) else ((now.hour + 11) % 12 + 1).toString()
-    LetterBox(modifier, Balloon.BOX, "Alarms", { links.open(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }) {
+    LetterBox(modifier, Balloon.BOX, "Alarms", { WidgetOpeners.clock(context, links) }) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
             val h = maxHeight.value
             val big = minOf(h * 0.66f, maxWidth.value * 0.24f)
@@ -321,11 +321,9 @@ fun MangaWeatherWidget(modifier: Modifier = Modifier) {
     val report = (weather as? WeatherSource.State.Ready)?.report
     val open: () -> Unit = {
         when (weather) {
-            WeatherSource.State.NotInstalled -> links.open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/breezy-weather/breezy-weather")))
-            WeatherSource.State.NotAllowed -> links.ask(Perm.WEATHER)
-            else -> context.packageManager.getLaunchIntentForPackage(WeatherSource.PACKAGE)?.let(links.open)
+            WeatherSource.State.NotAllowed -> links.ask(Perm.LOCATION)
+            else -> WidgetOpeners.weather(context, links)
         }
-        Unit
     }
     LetterBox(modifier, Balloon.SPEECH, "Weather", open) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
@@ -336,7 +334,7 @@ fun MangaWeatherWidget(modifier: Modifier = Modifier) {
                     is WeatherSource.State.Ready -> weather.report.text.ifBlank { weather.report.code.replace('_', ' ') } + "…"
                     WeatherSource.State.NotInstalled -> "Get Breezy Weather!"
                     WeatherSource.State.NotAllowed -> "Let me see the sky!"
-                    WeatherSource.State.Empty -> "Open Breezy Weather…"
+                    WeatherSource.State.Empty -> "Open weather…"
                 }
                 Ink(line, (h * 0.12f).coerceIn(10f, 15f), lines = 2, align = TextAlign.Center)
             }
@@ -347,13 +345,14 @@ fun MangaWeatherWidget(modifier: Modifier = Modifier) {
 @Composable
 fun MangaPowerWidget(modifier: Modifier = Modifier) {
     val links = LocalLinks.current
+    val context = LocalContext.current
     val charge = rememberCharge()
     val shout = when {
         charge.charging -> "ZAP!!"
         charge.percent <= 15 -> "LOW…!"
         else -> "POWER"
     }
-    LetterBox(modifier, Balloon.BURST, "Battery", { links.open(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }) {
+    LetterBox(modifier, Balloon.BURST, "Battery", { WidgetOpeners.battery(context, links) }) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val h = minOf(maxHeight.value, maxWidth.value)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -367,6 +366,7 @@ fun MangaPowerWidget(modifier: Modifier = Modifier) {
 @Composable
 fun MangaNextWidget(modifier: Modifier = Modifier) {
     val links = LocalLinks.current
+    val context = LocalContext.current
     val now = rememberMinute()
     val use24 = uses24()
     val events by Lab.agenda.events.collectAsState()
@@ -378,7 +378,7 @@ fun MangaNextWidget(modifier: Modifier = Modifier) {
         val at = Instant.ofEpochMilli(it.begin).atZone(ZoneId.systemDefault())
         SkyMath.clock(at.hour * 60 + at.minute, use24) + "  " + it.title
     } ?: if (allowed) "Nothing… for now." else "Tap to show your calendar"
-    LetterBox(modifier, Balloon.BOX, "Calendar", { if (allowed) links.open(calendarAt(next?.begin ?: time)) else links.ask(Perm.CALENDAR) }) {
+    LetterBox(modifier, Balloon.BOX, "Calendar", { if (allowed) WidgetOpeners.calendar(context, links, next?.begin ?: time) else links.ask(Perm.CALENDAR) }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalArrangement = Arrangement.Center) {
             Tab("NEXT CHAPTER", 12f)
             Ink(line, 16f, Modifier.padding(top = 3.dp))
@@ -389,18 +389,18 @@ fun MangaNextWidget(modifier: Modifier = Modifier) {
 @Composable
 fun MangaBgmWidget(modifier: Modifier = Modifier) {
     val links = LocalLinks.current
+    val context = LocalContext.current
     val connected by IslandHub.listenerConnected.collectAsState()
-    val island by IslandHub.ui.collectAsState()
-    val music = island.activities.firstOrNull { it.id == MediaLogic.ID }
+    val (music, preferredPkg) = rememberLinkedMusic()
     val playing = music?.media?.playing == true
     fun toggle() {
         when {
             music != null -> IslandHub.performAction(music.id, "toggle")
             !connected -> links.ask(Perm.NOTIFICATIONS)
-            else -> links.open(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
+            else -> WidgetOpeners.music(context, links, preferredPkg)
         }
     }
-    LetterBox(modifier, Balloon.BOX, "Player", { if (music != null) IslandHub.open(music) else toggle() }) {
+    LetterBox(modifier, Balloon.BOX, "Player", { if (music != null) { if (!IslandHub.open(music)) WidgetOpeners.music(context, links, preferredPkg) } else toggle() }) {
         Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Tab("♪ BGM", 12f)

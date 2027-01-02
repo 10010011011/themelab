@@ -137,13 +137,21 @@ object NativeWidgets {
         NativeWidgetSpec("console", "Console card", "Clock, weather, phone figures, reminders and music in one card", 4, 6),
         NativeWidgetSpec("signal", "Signal line", "What is live right now, or how many notifications wait", 4, 1),
         NativeWidgetSpec("board", "Dot board", "Minutes to your next event in dots, with an app chip", 4, 8),
+        // Extra optional widgets (never added to any theme by default; addable from Widget Picker).
+        NativeWidgetSpec("sonora", "Sonora player", "Dedicated music card for Sonora or your linked music app", 4, 2),
+        NativeWidgetSpec("weather", "Weather card", "Weather from Open-Meteo, Google Weather API, or Breezy", 4, 2),
+        NativeWidgetSpec("tasks", "Tasks & timed", "Plain tasks and play/pause timed tasks with 05:00 day boundary", 4, 4),
+        NativeWidgetSpec("timer", "Own timer", "Custom countdown timer synced with the Dynamic Island", 4, 2),
+        NativeWidgetSpec("sandbox", "Web Sandbox", "Isolated HTML/CSS/JS mini-app, game, or pixel art widget", 4, 4),
+        NativeWidgetSpec("habits", "Habit streaks", "Daily habits with 7-day dots using your timed day boundary", 4, 2),
+        NativeWidgetSpec("note", "Quick note", "Simple scratchpad sticky note right on your home screen", 2, 2),
     )
 
     fun label(ref: String): String = all.firstOrNull { it.ref == ref }?.label ?: ref
 }
 
 @Composable
-fun NativeWidget(ref: String, modifier: Modifier = Modifier) {
+fun NativeWidget(ref: String, modifier: Modifier = Modifier, itemId: String = "", preview: Boolean = false) {
     when (ref) {
         "clock" -> BoxWithConstraints(modifier.fillMaxSize()) {
             val t = LocalLab.current
@@ -178,6 +186,13 @@ fun NativeWidget(ref: String, modifier: Modifier = Modifier) {
         "mnext" -> MangaNextWidget(modifier)
         "mbgm" -> MangaBgmWidget(modifier)
         "board" -> BoardWidget(modifier)
+        "sonora" -> SonoraWidget(modifier)
+        "weather" -> WeatherCardWidget(modifier)
+        "tasks" -> TasksWidget(modifier)
+        "timer" -> OwnTimerWidget(modifier)
+        "sandbox" -> SandboxWidget(itemId, preview = preview, modifier = modifier)
+        "habits" -> HabitsWidget(modifier)
+        "note" -> QuickNoteWidget(itemId, modifier)
     }
 }
 
@@ -239,8 +254,8 @@ fun BigClock(modifier: Modifier = Modifier, timeSize: TextUnit = 96.sp) {
         fontSize = if (t.focus) 12.sp else 15.sp, fontWeight = FontWeight.Medium, color = t.dateText, shadow = shadow,
         fontFamily = t.font, letterSpacing = if (t.focus) 2.sp else 0.sp,
     )
-    val dateLink = Modifier.clickable(interactionSource = null, indication = null) { links.open(calendarAt(System.currentTimeMillis())) }
-    val timeLink = Modifier.clickable(interactionSource = null, indication = null) { links.open(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
+    val dateLink = Modifier.clickable(interactionSource = null, indication = null) { WidgetOpeners.calendar(context, links) }
+    val timeLink = Modifier.clickable(interactionSource = null, indication = null) { WidgetOpeners.clock(context, links) }
     val face = TextStyle(fontSize = timeSize, lineHeight = timeSize * 1.08f, fontWeight = t.clockWeight, color = t.dateText,
         letterSpacing = (-timeSize.value / if (t.glass) 18f else 32f).sp, shadow = shadow, fontFamily = t.font, fontFeatureSettings = "tnum")
     val dateFirst = t.glass && t.clockFace != ClockFace.DIAL
@@ -348,7 +363,7 @@ private fun DailyBrief(modifier: Modifier) {
         else -> "Good evening"
     }
     val detail = event?.title ?: if (charge.charging) "Charging \u00b7 ${charge.percent}%" else "Battery ${charge.percent}%"
-    Tile(modifier, onClick = { links.open(if (event != null) openEvent(event) else calendarAt(System.currentTimeMillis())) }) {
+    Tile(modifier, onClick = { if (event != null) links.open(openEvent(event)) else WidgetOpeners.calendar(context, links) }) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
             val compact = maxWidth < 185.dp
             val showMark = maxHeight > 96.dp
@@ -397,7 +412,7 @@ private fun AgendaWidget(modifier: Modifier) {
         return
     }
     LaunchedEffect(now) { Lab.agenda.refresh() }
-    Tile(modifier, onClick = { links.open(calendarAt(System.currentTimeMillis())) }) {
+    Tile(modifier, onClick = { WidgetOpeners.calendar(context, links) }) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
             val room = ((maxHeight - 26.dp) / 38.dp).toInt().coerceAtLeast(1)
             Column {
@@ -419,18 +434,22 @@ private fun AgendaWidget(modifier: Modifier) {
 private fun MusicWidget(modifier: Modifier) {
     val t = LocalLab.current
     val connected by IslandHub.listenerConnected.collectAsState()
-    val ui by IslandHub.ui.collectAsState()
-    val a = ui.activities.firstOrNull { it.id == MediaLogic.ID }
+    val context = LocalContext.current
+    val links = LocalLinks.current
+    val (a, preferredPkg) = rememberLinkedMusic()
     if (a == null) {
         if (!connected) {
             NeedsPermission(modifier, UiIcons.Play, "Tap to control music from here", Perm.NOTIFICATIONS)
         } else {
-            Tile(modifier) { LabText("Nothing is playing", color = t.textDim) }
+            val label = preferredPkg?.let { if (it == app.themelab.launcher.logic.WidgetLinks.SONORA_PKG) "Sonora" else appLabel(context, it) }
+            Tile(modifier, onClick = { WidgetOpeners.music(context, links, preferredPkg) }) {
+                LabText(if (label != null) "Tap to open $label" else "Nothing is playing", color = t.textDim)
+            }
         }
         return
     }
-    val art = remember(a.artVersion, a.pkg) { IslandPayloads.art(a.id) }
-    Tile(modifier, onClick = { IslandHub.open(a) }) {
+    val art = remember(a.id, a.artVersion, a.pkg) { IslandPayloads.art(a.id) ?: IslandPayloads.art("media:${a.pkg}") }
+    Tile(modifier, onClick = { if (!IslandHub.open(a)) WidgetOpeners.music(context, links, preferredPkg) }) {
         Row(Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.fillMaxHeight().width(56.dp).clip(RoundedCornerShape(16.dp)).background(t.cardHigh), contentAlignment = Alignment.Center) {
                 if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Icon(UiIcons.Play, null, tint = t.textDim)
@@ -484,11 +503,12 @@ internal fun rememberCharge(): Charge {
 @Composable
 private fun BatteryWidget(modifier: Modifier) {
     val t = LocalLab.current
+    val context = LocalContext.current
     val links = LocalLinks.current
     val charge = rememberCharge()
     val color = if (charge.charging) t.good else if (charge.percent <= 15) t.danger else t.accent
     val sweep by animateFloatAsState(charge.percent * 3.6f, Motion.effects(), label = "charge")
-    Tile(modifier, onClick = { links.open(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }) {
+    Tile(modifier, onClick = { WidgetOpeners.battery(context, links) }) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(min(maxWidth, maxHeight))) {
                 val w = size.minDimension * 0.1f
@@ -623,10 +643,11 @@ private fun ControlsWidget(modifier: Modifier) {
 @Composable
 private fun SearchWidget(modifier: Modifier) {
     val t = LocalLab.current
+    val context = LocalContext.current
     val links = LocalLinks.current
     Box(modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.fillMaxWidth().height(54.dp).then(t.surface(CircleShape, t.card.copy(alpha = if (t.glass) .64f else .9f))).clickable { links.search() }.padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth().height(54.dp).then(t.surface(CircleShape, t.card.copy(alpha = if (t.glass) .64f else .9f))).clickable { WidgetOpeners.search(context, links) { links.search() } }.padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start,
         ) {
             Icon(UiIcons.Search, null, Modifier.size(22.dp), tint = t.textDim)

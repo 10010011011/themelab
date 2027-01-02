@@ -5,11 +5,17 @@ import android.content.Context
 import app.themelab.launcher.data.Agenda
 import app.themelab.launcher.data.AppInfo
 import app.themelab.launcher.data.AppRepository
+import app.themelab.launcher.data.CountdownStore
+import app.themelab.launcher.data.HabitStore
 import app.themelab.launcher.data.HomeStore
+import app.themelab.launcher.data.NoteStore
 import app.themelab.launcher.data.PauseManager
 import app.themelab.launcher.data.SafeFile
+import app.themelab.launcher.data.SandboxStore
 import app.themelab.launcher.data.ScreenTime
 import app.themelab.launcher.data.ShortcutRepository
+import app.themelab.launcher.data.TaskStore
+import app.themelab.launcher.data.WeatherSource
 import app.themelab.launcher.island.IslandHub
 import app.themelab.launcher.island.FocusTimer
 import app.themelab.launcher.logic.LaunchBook
@@ -40,6 +46,11 @@ class ThemeLabApp : Application() {
  */
 object Lab {
     lateinit var focusTimer: FocusTimer private set
+    lateinit var tasks: TaskStore private set
+    lateinit var countdown: CountdownStore private set
+    lateinit var habits: HabitStore private set
+    lateinit var notes: NoteStore private set
+    lateinit var sandboxes: SandboxStore private set
     lateinit var themes: ThemeRepository private set
     lateinit var store: HomeStore private set
     lateinit var apps: AppRepository private set
@@ -50,6 +61,10 @@ object Lab {
     lateinit var screenTime: ScreenTime private set
     lateinit var launches: Launches private set
 
+    /** True while the user is actively interacting inside a Web Sandbox widget so pager/drawer swipes yield. */
+    @Volatile
+    var sandboxTouch: Boolean = false
+
     private var ready = false
 
     @Synchronized
@@ -58,7 +73,13 @@ object Lab {
         ready = true
         val app = context.applicationContext ?: context
         IslandHub.init(app)
+        WeatherSource.init(app)
         focusTimer = FocusTimer(app)
+        tasks = TaskStore(app)
+        countdown = CountdownStore(app)
+        habits = HabitStore(app) { tasks.timed.value.resetMin }
+        notes = NoteStore(app)
+        sandboxes = SandboxStore(app)
         themes = ThemeRepository(app)
         store = HomeStore(app)
         apps = AppRepository(app) { IconStyle.of(store.state.config, theme()) }

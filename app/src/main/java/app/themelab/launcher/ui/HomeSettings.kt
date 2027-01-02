@@ -102,6 +102,7 @@ private fun Hub(c: HomeConfig, hidden: Int, onPage: (Page) -> Unit, onScreen: (S
         NavRow("App drawer", "Style, columns, suggestions", UiIcons.Apps) { onPage(Page.DRAWER) }
         NavRow("Gestures", "Swipe down, double tap, the left page", UiIcons.Touch) { onPage(Page.GESTURES) }
         NavRow("Theme and icons", "Theme packs, icon shape, icon packs", UiIcons.Palette) { onPage(Page.LOOK) }
+        NavRow("Widget & app links", "Sonora, Google Weather, timers and linked apps", UiIcons.Widgets) { onScreen(Screen.WidgetLinks()) }
     }
     Group {
         NavRow("Dynamic Island", "What it shows, position and size", UiIcons.Island) { onScreen(Screen.Island) }
@@ -112,7 +113,7 @@ private fun Hub(c: HomeConfig, hidden: Int, onPage: (Page) -> Unit, onScreen: (S
         NavRow("Paused apps", icon = UiIcons.Hourglass, value = if (paused.until.isNotEmpty()) "${paused.until.size}" else "") { onPage(Page.PAUSED) }
         NavRow("Backup", "Save or bring back layout and settings", UiIcons.Save) { onPage(Page.BACKUP) }
     }
-    Note("ThemeLab ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}). Free software under the GNU GPL v3. It has no internet permission.")
+    Note("ThemeLab ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}). Free software under the GNU GPL v3. Internet is used only for weather and the optional Web Sandbox.")
 }
 
 @Composable
@@ -150,6 +151,11 @@ private fun DrawerPage(c: HomeConfig, set: ((HomeConfig) -> HomeConfig) -> Unit)
             listOf("Swipe-up drawer" to DrawerStyle.SWIPE_UP, "Side tray" to DrawerStyle.SIDE_TRAY, "No drawer (all apps on home)" to DrawerStyle.NONE),
             c.drawer,
         ) { v -> set { it.copy(drawer = v) } }
+        SwitchRow(
+            "Show all apps on home pages",
+            c.showAllAppsOnHome,
+            "Places every app on your home pages while keeping the app drawer available.",
+        ) { v -> set { it.copy(showAllAppsOnHome = v, orbitAll = v) } }
         ChoiceRow("Columns", listOf("3" to 3, "4" to 4, "5" to 5, "6" to 6), c.drawerCols) { v -> set { it.copy(drawerCols = v) } }
         SwitchRow("Suggested apps", c.suggestions, "A first row with the apps you open most. It is counted on the phone and stays there.") { v ->
             set { it.copy(suggestions = v) }

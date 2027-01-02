@@ -72,13 +72,14 @@ private fun Words(
 @Composable
 fun StackClockWidget(modifier: Modifier = Modifier) {
     val t = LocalLab.current
+    val context = LocalContext.current
     val links = LocalLinks.current
     val now = rememberMinute()
     val use24 = uses24()
     val hour = if (use24) "%02d".format(now.hour) else ((now.hour + 11) % 12 + 1).toString()
     val date = now.format(DateTimeFormatter.ofPattern("EEE d MMMM", Locale.ENGLISH)).uppercase(Locale.ENGLISH)
     BoxWithConstraints(
-        modifier.fillMaxSize().padding(t.gap).clickable { links.open(Intent(AlarmClock.ACTION_SHOW_ALARMS)) },
+        modifier.fillMaxSize().padding(t.gap).clickable { WidgetOpeners.clock(context, links) },
         contentAlignment = Alignment.TopEnd,
     ) {
         val size = minOf(maxWidth.value * 0.6f, maxHeight.value * 0.4f)
@@ -99,11 +100,9 @@ fun AirWidget(modifier: Modifier = Modifier) {
     val report = (weather as? WeatherSource.State.Ready)?.report
     val onClick: () -> Unit = {
         when (weather) {
-            WeatherSource.State.NotInstalled -> links.open(Intent(Intent.ACTION_VIEW, Uri.parse(BREEZY_HOME)))
-            WeatherSource.State.NotAllowed -> links.ask(Perm.WEATHER)
-            else -> context.packageManager.getLaunchIntentForPackage(WeatherSource.PACKAGE)?.let(links.open)
+            WeatherSource.State.NotAllowed -> links.ask(Perm.LOCATION)
+            else -> WidgetOpeners.weather(context, links)
         }
-        Unit
     }
     Tile(modifier, onClick) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
@@ -114,8 +113,8 @@ fun AirWidget(modifier: Modifier = Modifier) {
                 val line = when (weather) {
                     is WeatherSource.State.Ready -> weather.report.text.ifBlank { weather.report.code.replace('_', ' ') }
                     WeatherSource.State.NotInstalled -> "Needs Breezy Weather"
-                    WeatherSource.State.NotAllowed -> "Tap to allow"
-                    WeatherSource.State.Empty -> "Open Breezy Weather"
+                    WeatherSource.State.NotAllowed -> "Tap to allow location"
+                    WeatherSource.State.Empty -> "Open weather"
                 }
                 Words(line, 12f * s)
                 report?.today?.let { Words("↑${it.high ?: "--"}°  ↓${it.low ?: "--"}°", 11f * s, color = t.textDim) }
@@ -127,9 +126,10 @@ fun AirWidget(modifier: Modifier = Modifier) {
 @Composable
 fun TetherWidget(modifier: Modifier = Modifier) {
     val t = LocalLab.current
+    val context = LocalContext.current
     val links = LocalLinks.current
     val charge = rememberCharge()
-    Tile(modifier, { links.open(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }) {
+    Tile(modifier, { WidgetOpeners.battery(context, links) }) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
             val s = (maxHeight.value / 66f).coerceIn(0.6f, 1.3f)
             Column {
@@ -145,6 +145,7 @@ fun TetherWidget(modifier: Modifier = Modifier) {
 @Composable
 fun NextUpWidget(modifier: Modifier = Modifier) {
     val t = LocalLab.current
+    val context = LocalContext.current
     val links = LocalLinks.current
     val now = rememberMinute()
     val use24 = uses24()
@@ -153,7 +154,7 @@ fun NextUpWidget(modifier: Modifier = Modifier) {
     val allowed = Lab.agenda.allowed()
     val time = System.currentTimeMillis()
     val next = events.filter { !it.allDay && it.begin > time }.minByOrNull { it.begin }
-    Tile(modifier, { if (allowed) links.open(calendarAt(next?.begin ?: time)) else links.ask(Perm.CALENDAR) }) {
+    Tile(modifier, { if (allowed) WidgetOpeners.calendar(context, links, next?.begin ?: time) else links.ask(Perm.CALENDAR) }) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
             val s = (maxHeight.value / 66f).coerceIn(0.6f, 1.3f)
             Column {
@@ -179,23 +180,24 @@ fun NextUpWidget(modifier: Modifier = Modifier) {
 @Composable
 fun PlayerWidget(modifier: Modifier = Modifier) {
     val t = LocalLab.current
+    val context = LocalContext.current
     val links = LocalLinks.current
     val connected by IslandHub.listenerConnected.collectAsState()
-    val island by IslandHub.ui.collectAsState()
-    val music = island.activities.firstOrNull { it.id == MediaLogic.ID }
+    val (music, preferredPkg) = rememberLinkedMusic()
     val playing = music?.media?.playing == true
+    val targetName = preferredPkg?.let { if (it == app.themelab.launcher.logic.WidgetLinks.SONORA_PKG) "Sonora" else appLabel(context, it) }
     fun toggle() {
         when {
             music != null -> IslandHub.performAction(music.id, "toggle")
             !connected -> links.ask(Perm.NOTIFICATIONS)
-            else -> links.open(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
+            else -> WidgetOpeners.music(context, links, preferredPkg)
         }
     }
-    Tile(modifier, { if (music != null) IslandHub.open(music) else toggle() }) {
+    Tile(modifier, { if (music != null) { if (!IslandHub.open(music)) WidgetOpeners.music(context, links, preferredPkg) } else toggle() }) {
         Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Words(music?.title ?: if (connected) "Nothing playing" else "Music controls", 15f, weight = FontWeight.Medium)
-                Words(music?.subtitle ?: if (connected) "Play opens your music app" else "Tap to allow", 11f, color = t.textDim)
+                Words(music?.title ?: if (connected) "Nothing playing" else (targetName ?: "Music controls"), 15f, weight = FontWeight.Medium)
+                Words(music?.subtitle ?: if (connected) "Play opens ${targetName ?: "your music app"}" else "Tap to allow", 11f, color = t.textDim)
             }
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(t.accent).clickable { toggle() }

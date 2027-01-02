@@ -322,7 +322,7 @@ fun ItemContent(
                 }
             }
         }
-        ItemKind.WIDGET -> NativeWidget(item.ref)
+        ItemKind.WIDGET -> NativeWidget(item.ref, itemId = item.id)
         ItemKind.APPWIDGET -> HostedWidget(item, env, width, height, onSetUp)
     }
 }

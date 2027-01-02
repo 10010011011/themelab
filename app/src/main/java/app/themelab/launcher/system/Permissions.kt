@@ -32,7 +32,7 @@ enum class Perm(
     HOME("Home app", "Makes ThemeLab the screen behind the home button. Only the home app may show what apps offer on a long press, such as Search or New chat.", main = true),
     NOTIFICATIONS(
         "Notification access",
-        "Music, timers, calls and messages on the island, dots on icons, and holding back notifications of paused apps. Nothing is stored or sent: ThemeLab has no internet permission.",
+        "Music, timers, calls and messages on the island, dots on icons, and holding back notifications of paused apps. Notification data stays on this phone.",
         main = true,
     ),
     ACCESSIBILITY(
@@ -41,6 +41,7 @@ enum class Perm(
         main = true,
     ),
     BATTERY("Run in the background", "Keeps battery saving from stopping the island after a while.", main = true),
+    LOCATION("Approximate location", "Used only when fetching weather for your current area instead of manual coordinates.", Manifest.permission.ACCESS_COARSE_LOCATION),
     NEARBY("Nearby devices", "Shows the name and battery of headphones and watches when they connect.", Manifest.permission.BLUETOOTH_CONNECT),
     CALENDAR("Calendar", "Your next event under the clock, in the calendar widget, and on the island shortly before it starts.", Manifest.permission.READ_CALENDAR),
     CALLS(
@@ -50,7 +51,7 @@ enum class Perm(
     ),
     WEATHER(
         "Breezy Weather data",
-        "The weather in the Window theme's day card, read from the Breezy Weather app on this phone.",
+        "Optional fallback weather data read directly from the Breezy Weather app on this phone.",
         WeatherSource.PERMISSION,
     ),
     USAGE("Usage access", "Shows how long you used an app today when you long-press it."),

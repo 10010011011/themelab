@@ -38,6 +38,7 @@ object IslandHub {
     private val listenerFlow = MutableStateFlow(false)
     private val editingFlow = MutableStateFlow(false)
     private val dotsFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val mediaSessionsFlow = MutableStateFlow<List<IslandActivity>>(emptyList())
     private val editTimeout = Runnable { editingFlow.value = false }
 
     /** Ordinary notifications that wait, by notification key. Main thread only. */
@@ -46,6 +47,13 @@ object IslandHub {
 
     val settings: StateFlow<IslandSettings> = settingsFlow.asStateFlow()
     val ui: StateFlow<IslandUiState> = uiFlow.asStateFlow()
+
+    /** All active media sessions published by [MediaSource], for widgets linked to a specific app (e.g. Sonora). */
+    val mediaSessions: StateFlow<List<IslandActivity>> = mediaSessionsFlow.asStateFlow()
+
+    fun setMediaSessions(list: List<IslandActivity>) {
+        mediaSessionsFlow.value = list
+    }
 
     /** What the window manager reported about the camera and the pill, shown in the settings screen. */
     val screenInfo: StateFlow<String> = screenFlow.asStateFlow()

@@ -27,9 +27,9 @@ Status: Accepted, with 0.2.0. A drag is followed by one handler on the outermost
 
 Status: Accepted, with 0.2.0. Android can suspend an app only for the shell, so only Shizuku could set that and only Shizuku could lift it. The default pause is therefore enforced by ThemeLab's own services, and the suspension is a separate switch.
 
-### ADR-0006: no internet permission
+### ADR-0006: scoped internet permission (amended)
 
-Status: Accepted, with 0.2.0. ThemeLab reads notifications and knows which app is in front. Without the permission nobody has to trust that this stays on the phone. CI checks it. Stage H (web space) needs an answer to this before it starts.
+Status: Amended on 2027-01-02 by explicit user request. `android.permission.INTERNET` is now enabled strictly for weather fetching (Open-Meteo default, optional user-supplied Google Weather API key, Breezy Weather fallback) and the isolated HTML/JS Web Sandbox widget (which exposes no JS bridge or file/content access and includes an offline toggle). Notification and accessibility data never leave the device.
 
 ### Risks
 

@@ -11,12 +11,13 @@ Version 0.4.0 includes 12 launcher designs, 6 independent island styles, 5 clock
 - **Pages.** Empty pages stay until you remove them (or turn on automatic removal). The taskbar can be turned off.
 - **Left page.** Swipe right on page one. Google's feed panel appears only if Google allows it (launchers built into the phone); otherwise ThemeLab's own glance page slides in.
 - **Long press.** App info, pause for today, widgets, and what the app itself offers (Search, New chat, Inbox). A shortcut can be dragged onto the home screen.
-- **Widgets.** Every widget on the phone, with previews, the app's own setup screen, resizing and later changes. ThemeLab includes clock, calendar, music, battery, daily brief, quick actions, focus timer and search widgets.
+- **Widgets.** Every widget on the phone, with previews, the app's own setup screen, resizing and later changes. ThemeLab includes clock, calendar, music, battery, daily brief, quick actions, focus timer and search widgets — plus optional addable widgets (never placed by themes by default): Sonora player, standalone weather card, Tasks & Timed tasks (05:00 day boundary, 7–365 day history, Dynamic Island timer), Own timer, Habit streaks, Quick note, and an isolated HTML/JS Web Sandbox.
+- **Widget & app links.** Link any app to music (defaults to Sonora when installed), weather (defaults to Google Weather), clock, calendar, battery, and search widgets.
 - **Dynamic Island size.** Width, height, corners and padding of the opened island.
 - **Dynamic Island.** Music, calls, timers, navigation, messages with reply, calendar, connections with battery level, camera and microphone dots, flashlight, Do Not Disturb.
-- **The rest of a launcher.** Drawer with search, suggestions and work apps, folders in two sizes, icon shapes, icon packs, notification dots, gestures, hidden apps, backup.
+- **The rest of a launcher.** Drawer with search, suggestions and work apps (kept enabled alongside all apps on pages by default), folders in two sizes, icon shapes, icon packs, notification dots, gestures, hidden apps, backup.
 
-ThemeLab has no internet permission. Studio exports are written only to the document you choose using the Android file picker.
+Internet access is used strictly for weather data (Open-Meteo default, optional Google Weather API key, Breezy Weather fallback) and the optional HTML/JS Web Sandbox widget (which includes an offline toggle). Notification and accessibility data never leave the phone. Studio exports are written only to the document you choose using the Android file picker.
 
 ## Install
 

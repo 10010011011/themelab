@@ -27,7 +27,14 @@ class FreefallThemeTest {
 
     @Test fun theOwnChoicesSurviveABackup() {
         val text = Orbit.Mask.of(parsed.spec!!.orbit!!, 0.44f).toText()
-        val config = HomeConfig(orbitMask = text, orbitAll = true)
+        val config = HomeConfig(orbitMask = text, orbitAll = false, showAllAppsOnHome = false, weatherSource = "google", widgetApps = mapOf("music" to "app.sonora.player"))
         assertEquals(config, HomeCodec.decode(HomeCodec.encode(HomeState(config, dock = emptyList())))!!.config)
+    }
+
+    @Test fun defaultsShowAllAppsOnPagesWithDrawerOn() {
+        val defaults = HomeConfig()
+        assertTrue(defaults.showAllAppsOnHome)
+        assertTrue(defaults.orbitAll)
+        assertEquals(app.themelab.launcher.logic.DrawerStyle.SWIPE_UP, defaults.drawer)
     }
 }

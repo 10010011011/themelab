@@ -37,6 +37,9 @@ class MediaSource(private val context: Context, private val listener: ComponentN
     private var artKey = ""
     private var artVersion = 0
     private var accent = IslandColors.WHITE
+    private val pkgArtKey = HashMap<String, String>()
+    private val pkgArtVersion = HashMap<String, Int>()
+    private val pkgAccent = HashMap<String, Int>()
     private var started = false
     private val reevaluate = Runnable { publish() }
 
@@ -115,8 +118,13 @@ class MediaSource(private val context: Context, private val listener: ComponentN
         tracked.clear()
         main.removeCallbacks(reevaluate)
         chosen = null
+        pkgArtKey.keys.forEach { IslandPayloads.setArt("media:$it", null) }
+        pkgArtKey.clear()
+        pkgArtVersion.clear()
+        pkgAccent.clear()
         IslandHub.remove(MediaLogic.ID)
         IslandPayloads.setArt(MediaLogic.ID, null)
+        IslandHub.setMediaSessions(emptyList())
         io.shutdown()
     }
 
@@ -130,11 +138,26 @@ class MediaSource(private val context: Context, private val listener: ComponentN
         for (c in controllers) {
             if (c.sessionToken !in tracked) tracked[c.sessionToken] = Tracked(c).also { it.begin() }
         }
+        val livePkgs = controllers.map { it.packageName }.toSet()
+        pkgArtKey.keys.filter { it !in livePkgs }.toList().forEach { stale ->
+            pkgArtKey.remove(stale)
+            pkgArtVersion.remove(stale)
+            pkgAccent.remove(stale)
+            IslandPayloads.setArt("media:$stale", null)
+        }
         publish()
     }
 
     private fun drop(token: MediaSession.Token, refreshNow: Boolean) {
-        tracked.remove(token)?.end()
+        val removed = tracked.remove(token)
+        removed?.end()
+        val pkg = removed?.controller?.packageName
+        if (pkg != null && tracked.values.none { it.controller.packageName == pkg }) {
+            pkgArtKey.remove(pkg)
+            pkgArtVersion.remove(pkg)
+            pkgAccent.remove(pkg)
+            IslandPayloads.setArt("media:$pkg", null)
+        }
         if (refreshNow) publish()
     }
 
@@ -170,6 +193,20 @@ class MediaSource(private val context: Context, private val listener: ComponentN
         main.removeCallbacks(reevaluate)
         val now = SystemClock.elapsedRealtime()
         val infos = tracked.values.map { it to info(it, now) }
+        // Publish all active sessions (preferring playing, then most recently active per package) for linked widgets.
+        val perPkg = infos
+            .groupBy { it.second.pkg }
+            .values
+            .map { group ->
+                val pair = group.firstOrNull { MediaLogic.isLive(it.second, now) }
+                    ?: group.maxByOrNull { it.second.lastActive }
+                    ?: group.first()
+                val pkg = pair.second.pkg
+                loadPkgArt(pair.first.controller, pair.second)
+                MediaLogic.activity(pair.second, pkgArtVersion[pkg] ?: 0, pkgAccent[pkg] ?: IslandColors.WHITE).copy(id = "media:$pkg")
+            }
+        IslandHub.setMediaSessions(perPkg)
+
         val pick = MediaLogic.choose(infos.map { it.second }, now)
         if (pick == null) {
             chosen = null
@@ -184,6 +221,43 @@ class MediaSource(private val context: Context, private val listener: ComponentN
         MediaLogic.wakeInMs(pick, now)?.let { main.postDelayed(reevaluate, it + 500L) }
         loadArt(owner.controller, pick)
         IslandHub.post(MediaLogic.activity(pick, artVersion, accent))
+    }
+
+    private fun loadPkgArt(c: MediaController, s: SessionInfo) {
+        val md = c.metadata ?: return
+        val key = s.pkg + "|" + s.title + "|" + s.artist + "|" + md.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI).orEmpty()
+        if (key == pkgArtKey[s.pkg]) return
+        pkgArtKey[s.pkg] = key
+        val direct = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        if (direct != null) {
+            applyPkgArt(s.pkg, direct)
+            return
+        }
+        val uri = listOf(
+            MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
+            MediaMetadata.METADATA_KEY_ART_URI,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
+        ).firstNotNullOfOrNull { md.getString(it) }
+        if (uri == null) {
+            applyPkgArt(s.pkg, null)
+            return
+        }
+        runCatching {
+            io.execute {
+                val bmp = decode(uri)
+                main.post { if (pkgArtKey[s.pkg] == key) applyPkgArt(s.pkg, bmp) }
+            }
+        }
+    }
+
+    private fun applyPkgArt(pkg: String, bmp: Bitmap?) {
+        val small = bmp?.let { shrink(it) }
+        IslandPayloads.setArt("media:$pkg", small)
+        pkgAccent[pkg] = small?.let { accentOf(it) } ?: IslandColors.WHITE
+        pkgArtVersion[pkg] = (pkgArtVersion[pkg] ?: 0) + 1
+        publish()
     }
 
     private fun loadArt(c: MediaController, s: SessionInfo) {
@@ -254,9 +328,17 @@ class MediaSource(private val context: Context, private val listener: ComponentN
         context.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, real) }
     }.getOrNull()
 
+    private fun controllerFor(activityId: String): MediaController? {
+        if (activityId == MediaLogic.ID) return chosen
+        if (!activityId.startsWith("media:")) return null
+        val pkg = activityId.removePrefix("media:")
+        val matches = tracked.values.filter { it.controller.packageName == pkg }
+        return matches.firstOrNull { MediaLogic.isPlaying(it.controller.playbackState?.state ?: PlaybackState.STATE_NONE) }?.controller
+            ?: matches.maxByOrNull { it.lastActive }?.controller
+    }
+
     override fun onAction(activityId: String, actionId: String): Boolean {
-        if (activityId != MediaLogic.ID) return false
-        val c = chosen ?: return true
+        val c = controllerFor(activityId) ?: return activityId == MediaLogic.ID || activityId.startsWith("media:")
         val t = c.transportControls
         when {
             actionId == "toggle" ->
@@ -270,8 +352,8 @@ class MediaSource(private val context: Context, private val listener: ComponentN
     }
 
     override fun onOpen(activity: IslandActivity): Boolean {
-        if (activity.id != MediaLogic.ID) return false
-        val pi = chosen?.sessionActivity ?: return false
+        val c = controllerFor(activity.id) ?: return false
+        val pi = c.sessionActivity ?: return false
         return try {
             pi.send()
             true

@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.themelab.launcher.Lab
 import app.themelab.launcher.data.AppInfo
 import app.themelab.launcher.data.DeviceFacts
 import app.themelab.launcher.data.WeatherSource
@@ -204,7 +205,21 @@ private fun rememberDaylight(weather: WeatherSource.State): Daylight {
 @Composable
 internal fun rememberWeather(): WeatherSource.State {
     val context = LocalContext.current
-    return rememberReading<WeatherSource.State>(WeatherSource.State.Empty, 120_000, Unit) { WeatherSource.read(context) }
+    val config = Lab.store.state.config
+    val key = "${config.weatherSource}|${config.skyPlace}"
+    var state by remember(key) { mutableStateOf<WeatherSource.State>(WeatherSource.State.Empty) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner, key) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                state = withContext(Dispatchers.IO) {
+                    WeatherSource.fetch(context, config.weatherSource, config.skyPlace)
+                }
+                delay(if (state is WeatherSource.State.Ready) 30 * 60_000L else 60_000L)
+            }
+        }
+    }
+    return state
 }
 
 /** Twelve hours of sky around now. A tap runs it through a whole day and back to now. */
@@ -358,23 +373,21 @@ fun DayCardWidget(modifier: Modifier = Modifier) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val s = minOf(maxWidth / 186.dp, maxHeight / 190.dp).coerceIn(0.55f, 1.4f)
             Column(Modifier.fillMaxSize().padding(horizontal = 9.dp * s, vertical = 8.dp * s), verticalArrangement = Arrangement.SpaceBetween) {
-                Row(Modifier.fillMaxWidth().clickable { links.open(calendarAt(System.currentTimeMillis())) }, verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().clickable { WidgetOpeners.calendar(context, links) }, verticalAlignment = Alignment.Bottom) {
                     Mono(day.now.dayOfMonth.toString(), 24f * s, t.text)
                     Mono(named(day.now.toLocalDate(), month = false), 11.5f * s, t.accent, Modifier.padding(start = 6.dp * s, bottom = 3.dp * s))
                     Mono(named(day.now.toLocalDate(), month = true), 11.5f * s, t.textDim, Modifier.padding(start = 6.dp * s, bottom = 3.dp * s))
                 }
                 Rule()
                 if (ready != null) {
-                    WeatherNow(ready, night, s, onPlace = askPlace)
+                    Box(Modifier.clickable { WidgetOpeners.weather(context, links) }) {
+                        WeatherNow(ready, night, s, onPlace = askPlace)
+                    }
                 } else {
                     val (line, act) = when (weather) {
-                        WeatherSource.State.NotInstalled -> "weather needs Breezy Weather" to
-                            { links.open(Intent(Intent.ACTION_VIEW, Uri.parse(BREEZY_PAGE))) }
-                        WeatherSource.State.NotAllowed -> "tap to allow weather" to { links.ask(Perm.WEATHER) }
-                        else -> "turn on data sharing in Breezy Weather" to {
-                            context.packageManager.getLaunchIntentForPackage(WeatherSource.PACKAGE)?.let(links.open)
-                            Unit
-                        }
+                        WeatherSource.State.NotInstalled -> "set weather source in settings" to { WidgetOpeners.weather(context, links) }
+                        WeatherSource.State.NotAllowed -> "tap to allow location" to { links.ask(Perm.LOCATION) }
+                        else -> "tap to open weather" to { WidgetOpeners.weather(context, links) }
                     }
                     Column {
                         Mono(line, 11.5f * s, t.text, Modifier.fillMaxWidth().clickable(onClick = act), lines = 3)
