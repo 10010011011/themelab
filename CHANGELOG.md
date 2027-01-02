@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New theme, Manga Panels: your own pages, from a zip or pictures, turn behind black and white lettering boxes and balloons, with inked icons. Choose when they turn (coming back, every touch, every swipe, on a timer) and how (page turn, quick fade, none). No panels ship with the app.
+- New theme, Freefall: a widgets-only first page, then every home icon packed round the wallpaper's subject and kept off what you mark, then ordinary pages; the icons move between them as you swipe, and groups stay groups. Set your own picture as the wallpaper. Long-press the home screen to paint the clear area or to gather every installed app.
+- New theme, Launchpad: a chrome rocket on grid paper with a header bar, a console card (clock, weather, battery, memory, alarm, reminders, player), a signal line, a dot board counting down to your next event, and Oxanium type. It has no dock and hides the status bar on the home screen.
+- A theme can lay a texture over any wallpaper (`texture` in its pack).
 - New theme, Window Seat: ruled Nord cards on a city-window wallpaper, a sky timeline with sunrise and sunset worked out on the phone, a day and weather card, a system card, a command bar under an eight-icon dock, and icons on dark discs.
 - Weather comes from Breezy Weather's data sharing, so ThemeLab still has no internet permission.
 - A theme can set a ruled border, the gap around widgets, up to 12 rows and the dock's size. Widgets and places keep their size on screen when moving to or from such a grid.

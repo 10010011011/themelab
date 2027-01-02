@@ -135,6 +135,16 @@ fun Modifier.iconPress(name: String, state: String? = null, onTap: () -> Unit, o
 @Composable
 fun IconLabel(text: String, onWallpaper: Boolean) {
     val t = LocalLab.current
+    // Over a page of panels a name only reads in a box of its own.
+    if (t.manga && onWallpaper) {
+        Text(
+            text,
+            Modifier.padding(top = 1.dp).background(Color.White).border(1.dp, Color.Black).padding(horizontal = 3.dp),
+            color = Color.Black, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, style = TextStyle(fontFamily = t.font),
+        )
+        return
+    }
     Text(
         text,
         Modifier.fillMaxWidth().padding(horizontal = 2.dp),

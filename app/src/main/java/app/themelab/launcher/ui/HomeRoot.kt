@@ -1,5 +1,18 @@
 package app.themelab.launcher.ui
 
+import app.themelab.launcher.logic.PanelTrigger
+import app.themelab.launcher.logic.PanelFlip
+import app.themelab.launcher.data.PanelStore
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.widget.Toast
+import app.themelab.launcher.logic.Orbit
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.navigationBars
+import android.os.SystemClock
 import androidx.compose.ui.input.pointer.PointerEventPass
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -32,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -158,7 +172,30 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
     }
     val shown = preview?.takeIf { drag.dragging }?.let { p -> p.copy(items = p.items.filter { it.id != drag.landingId }) } ?: base
 
-    val pages = pagesFor(if (drag.dragging) base else state, drag.dragging || ui.selection?.carrying == true)
+    // Freefall: after the widgets come the icons round the wallpaper's subject, then ordinary pages of them.
+    val shapes = LocalLab.current.orbit
+    val orbit = if (shapes == null) null else {
+        val window = LocalWindowInfo.current.containerSize
+        val top = WindowInsets.statusBars.getTop(density) / density.density
+        // Room for the page dots over the navigation bar.
+        val bottom = WindowInsets.navigationBars.getBottom(density) / density.density + 34f
+        val entries = remember(env, state.items, state.dock, state.hidden, cfg.orbitAll, appState.all) {
+            orbitEntries(env, state, appState.all, cfg.orbitAll)
+        }
+        rememberOrbitScene(
+            entries, shapes, cfg.orbitMask, Orbit.widgetPages(state.items), window.width / density.density,
+            window.height / density.density, top, bottom,
+        )
+    }
+    var pressedIcon by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(pressedIcon) {
+        if (pressedIcon >= 0) {
+            delay(180)
+            pressedIcon = -1
+        }
+    }
+    var lastBareTap by remember { mutableLongStateOf(0L) }
+    val pages = orbit?.pages ?: pagesFor(if (drag.dragging) base else state, drag.dragging || ui.selection?.carrying == true)
     val pagerState = rememberPagerState(initialPage = state.mainPage.coerceIn(0, pages - 1), pageCount = { pages })
 
     fun geometryHover(page: Int, edges: Boolean): Hover {
@@ -482,25 +519,82 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
         name = { ui.naming = it },
         edit = { change -> store.update { it.copy(config = change(it.config)) } },
         command = { mode, text -> ui.command = CommandRequest(mode, text) },
+        launch = { name ->
+            val best = AppSearch.filter(appState.all.filter { it.key !in state.hidden }, name, { env.label(it) }).firstOrNull()
+            best?.let { actions.launch(it, null) }
+            best != null
+        },
+        panels = { ui.panels = true },
     )
     val lab = LocalLab.current
+    val panelHost = LocalContext.current
+    val homeInView = ui.screen == null && !drawer.isOpen
+    val panels = if (lab.manga) rememberPanels(cfg, homeInView) else null
+    val addPanels = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            Toast.makeText(panelHost, "Adding panels…", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                val added = withContext(Dispatchers.IO) { PanelStore.add(panelHost, uris) }
+                Toast.makeText(panelHost, if (added == 1) "Added 1 page" else "Added $added pages", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    // Launchpad draws its own header and has no dock, whatever the taskbar setting says.
+    val taskbar = cfg.taskbar && !lab.pad && orbit == null
+
+    /** The icon drawn under a finger at [at] on the page, with its index and where it is on the screen. */
+    fun iconAt(at: Offset): Triple<OrbitEntry, Int, Rect>? {
+        val scene = orbit ?: return null
+        val d = density.density
+        val (i, place) = scene.hit(
+            (at.x + drag.grid.left) / d, (at.y + drag.grid.top) / d, pagerState.currentPage + pagerState.currentPageOffsetFraction,
+        ) ?: return null
+        return Triple(scene.entries[i], i, place.bounds(d))
+    }
+    val iconTap: (Offset) -> Unit = { at ->
+        val hit = iconAt(at)
+        if (hit != null) {
+            pressedIcon = hit.second
+            tapNow(hit.first.item, hit.third)
+        } else {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastBareTap < 300) gesture(cfg.doubleTap)
+            lastBareTap = now
+        }
+    }
+    LaunchedEffect(ui.masking) { if (ui.masking && orbit != null) pagerState.animateScrollToPage(orbit.first) }
+    val onPage = remember(shown.items, orbit != null) {
+        if (orbit == null) shown.items else shown.items.filter { it.kind == ItemKind.WIDGET || it.kind == ItemKind.APPWIDGET }
+    }
 
     val selecting = ui.selection
     val topRoom by animateDpAsState(if (selecting != null) 58.dp else 0.dp, spring(dampingRatio = 0.75f, stiffness = 380f), label = "topRoom")
     val toolRoom by animateDpAsState(if (selecting != null) 68.dp else 0.dp, spring(dampingRatio = 0.75f, stiffness = 380f), label = "toolRoom")
-    if (!cfg.taskbar) SideEffect { drag.dock = Area.NONE }
+    if (!taskbar) SideEffect { drag.dock = Area.NONE }
     var useGoogle by remember { mutableStateOf(false) }
 
     CompositionLocalProvider(LocalLinks provides links) {
         Box(
             Modifier.fillMaxSize().testTag("home").onSizeChanged { drag.screenWidth = it.width.toFloat() }.dragOwner(drag)
+                .then(pageTurns(PanelTrigger.of(cfg.panelTrigger), panels != null && homeInView && !ui.panels) { panels?.turn?.invoke() })
                 .pinchIn(enabled = { !drag.busy && !drawer.isOpen && !panel.visible && ui.screen == null && ui.folderId == null && ui.selection == null }) {
                     ui.menu = null
                     ui.screen = Screen.Pages
                 },
         ) {
-            HomeWallpaper(cfg, pagerState, ui.screen == null && !drawer.isOpen && !panel.visible)
-            if (lab.framed) WindowFrame()
+            // The clear area is matched to a still picture, so the wallpaper does not slide with the pages here.
+            if (panels != null) MangaWallpaper(panels.files, panels.page, PanelFlip.of(cfg.panelFlip))
+            else HomeWallpaper(if (orbit != null) cfg.copy(wallpaperMotion = false) else cfg, pagerState, ui.screen == null && !drawer.isOpen && !panel.visible)
+            if (orbit != null) {
+                OrbitLayer(
+                    orbit, pagerState, cfg.showLabels, pressedIcon,
+                    Modifier.graphicsLayer { alpha = 1f - maxOf(drawer.progress, covered) },
+                )
+            }
+            // White page margins keep the system icons readable over a black panel.
+            if (lab.framed || lab.manga) WindowFrame()
+            if (lab.pad) PadHeader()
+            PadBars(lab.pad || lab.manga, hide = lab.pad && ui.screen == null && !drawer.isOpen && !panel.visible)
             val swipe by rememberUpdatedState(cfg)
             Column(
                 Modifier.fillMaxSize()
@@ -531,27 +625,35 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                         onUpEnd = { if (swipe.drawer == DrawerStyle.SWIPE_UP) drawer.settle(it) },
                         onDown = { gesture(swipe.swipeDown) },
                     )
-                    .statusBarsPadding().navigationBarsPadding(),
+                    // The header stands where the status bar was, so Launchpad's card starts just under the screen's edge.
+                    .then(if (lab.pad) Modifier else Modifier.statusBarsPadding()).navigationBarsPadding(),
             ) {
-                Spacer(Modifier.height((if (lab.framed) 4.dp else 18.dp) + topRoom))
+                Spacer(Modifier.height((if (lab.pad) 12.dp else if (lab.framed || orbit != null) 4.dp else if (lab.manga) 6.dp else 18.dp) + topRoom))
                 Workspace(
-                    shown.items, env, pagerState, drag, ghost, (hover as? Hover.Folder)?.targetId, calls,
+                    onPage, env, pagerState, drag, ghost, (hover as? Hover.Folder)?.targetId, calls,
                     onEmptyPress = { at ->
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         val p = Offset(at.x + drag.grid.left, at.y + drag.grid.top)
-                        ui.menu = MenuTarget.Home(Rect(p.x, p.y, p.x, p.y))
+                        val hit = iconAt(at)
+                        ui.menu = when {
+                            hit == null -> MenuTarget.Home(Rect(p.x, p.y, p.x, p.y))
+                            // Gathered from the app list only: it has the drawer's menu.
+                            hit.first.loose -> hit.first.app?.let { MenuTarget.InDrawer(it, hit.third) }
+                            else -> MenuTarget.Item(hit.first.item, hit.third)
+                        }
                     },
                     onEmptyDoubleTap = { gesture(cfg.doubleTap) },
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (lab.framed) 6.dp - lab.gap else 10.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (lab.pad) 14.dp - lab.gap else if (orbit != null) 16.dp - lab.gap else if (lab.framed) 6.dp - lab.gap else if (lab.manga) 10.dp - lab.gap else 10.dp),
                     selected = selecting?.ids.orEmpty(),
                     carrying = selecting?.carrying == true,
+                    onEmptyTap = if (orbit != null) iconTap else null,
                 )
                 Spacer(Modifier.height(toolRoom))
                 PageDots(
                     pages, pagerState.currentPage, adding = drag.dragging || selecting?.carrying == true,
                     onLongPress = { if (!drag.busy && ui.selection == null) ui.screen = Screen.Pages },
                 )
-                if (cfg.taskbar) {
+                if (taskbar) {
                     DockBar(
                         shown.dock.orEmpty(), env, drag, (hover as? Hover.Dock)?.index, (hover as? Hover.Folder)?.targetId, calls,
                         selected = selecting?.ids.orEmpty(), carrying = selecting?.carrying == true,
@@ -567,7 +669,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
             if (selecting != null) {
                 SelectLayer(
                     selecting, store, env, drag, pagerState,
-                    bottomRoom = 20.dp + (if (cfg.taskbar) env.iconSize + (if (lab.framed) 10.dp else 46.dp) else 10.dp) +
+                    bottomRoom = 20.dp + (if (taskbar) env.iconSize + (if (lab.framed) 10.dp else 46.dp) else 10.dp) +
                         if (lab.framed) 54.dp else 0.dp,
                     say = { ui.say(it) },
                     onDone = { finishSelection(cancel = false) },
@@ -673,6 +775,19 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
                     }
                 }
             }
+            if (ui.panels && panels != null) {
+                PanelSettings(
+                    panels.files.size, cfg, { change -> store.update { it.copy(config = change(it.config)) } },
+                    onAdd = { addPanels.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "image/*")) },
+                    onClear = { PanelStore.clear(panelHost) }, onDone = { ui.panels = false },
+                )
+            }
+            if (ui.masking && shapes != null) {
+                ClearAreaEditor(shapes, cfg.orbitMask) { painted ->
+                    if (painted != null) store.update { it.copy(config = it.config.copy(orbitMask = painted)) }
+                    ui.masking = false
+                }
+            }
             ui.command?.let { request ->
                 val listed = remember(appState.all, state.hidden, state.names) { AppSearch.sorted(appState.all.filter { it.key !in state.hidden }) { env.label(it) } }
                 CommandSheet(request, listed, { env.label(it) }, onApp = { actions.launch(it, null) }, onDone = { ui.command = null })
@@ -684,6 +799,7 @@ fun HomeRoot(appState: AppState, store: HomeStore, homeTick: Int, actions: HomeA
 
             if (dragItem != null && (drag.phase == DragPhase.DRAGGING || drag.phase == DragPhase.SETTLING)) DragPicture(dragItem, drag, env)
             HintBar(ui)
+            TextureOverlay()
         }
     }
 }
@@ -722,7 +838,7 @@ private fun DragPicture(item: HomeItem, drag: DragController, env: ItemEnv) {
 private fun BoxScope.DropBar(hover: Hover, removable: Boolean, uninstallable: Boolean) {
     val t = LocalLab.current
     Row(
-        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 2.dp, start = 16.dp, end = 16.dp).fillMaxWidth().height((DROP_BAR_DP - 2).dp),
+        Modifier.align(Alignment.TopCenter).statusBarsPadding().displayCutoutPadding().padding(top = 2.dp, start = 16.dp, end = 16.dp).fillMaxWidth().height((DROP_BAR_DP - 2).dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val remove = if (removable) "Remove" else "Cancel"

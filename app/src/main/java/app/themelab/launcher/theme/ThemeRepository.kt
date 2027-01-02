@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,7 +56,17 @@ class ThemeRepository(context: Context) {
     }
 
     fun font(spec: ThemeSpec): FontFamily = if (spec.type.monospace) FontFamily.Monospace else spec.type.font?.let {
-        runCatching { FontFamily(Font("${spec.dir}/$it", app.assets)) }.getOrNull()
+        // The weights are asked for one by one, so that a variable font is not stuck at its lightest.
+        runCatching {
+            FontFamily(
+                listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+                    Font(
+                        "${spec.dir}/$it", app.assets, weight,
+                        variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+                    )
+                },
+            )
+        }.getOrNull()
     } ?: FontFamily.Default
 
     /** Sets the theme's wallpaper. Not for the main thread. False when it has none or Android refuses. */

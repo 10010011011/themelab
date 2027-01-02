@@ -6,6 +6,7 @@ import app.themelab.launcher.logic.HomeItem
 import app.themelab.launcher.logic.HomeLayout
 import app.themelab.launcher.logic.HomeState
 import app.themelab.launcher.logic.ItemKind
+import app.themelab.launcher.logic.Orbit
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -40,6 +41,9 @@ enum class IconLook(val id: String, val label: String) {
 
     /** The icon's glyph in its own colour on a dark disc. */
     PLATE("plate", "Dark disc"),
+
+    /** The whole icon in black and white with an inked outline. */
+    INK("ink", "Manga ink"),
     ;
 
     companion object {
@@ -122,13 +126,17 @@ data class ThemeSpec(
     val wallpaper: String? = null,
     val preview: String? = null,
     val home: ThemeHome? = null,
+    /** A picture tiled pixel for pixel over the home screen, whatever wallpaper is under it: paper grain. */
+    val texture: String? = null,
+    /** Set, the home screen gathers its icons round this picture's subject instead of laying them in a grid. */
+    val orbit: Orbit.Shapes? = null,
     /** Where the pack lives in the assets; empty for the built-in one. */
     val dir: String = "",
 ) {
     companion object {
         val STOCK = ThemeSpec("stock", "Default", "ThemeLab", "The original ThemeLab layout and system icons.",
             dir = "stock", preview = "preview.jpg", wallpaper = "wallpaper.jpg")
-        val baseIds = listOf("stock", "expressive", "liquid", "one95", "one10", "focus", "nord", "bloom", "matcha", "dune", "nocturne", "paper", "window")
+        val baseIds = listOf("stock", "expressive", "liquid", "one95", "one10", "focus", "nord", "bloom", "matcha", "dune", "nocturne", "paper", "window", "launchpad", "freefall", "manga")
     }
 }
 
@@ -227,7 +235,7 @@ object ThemeJson {
         }
         val home = o.optJSONObject("home")?.let { h ->
             val r = Reader(h, "home", problems)
-            val grid = GridSpec(r.int("cols", 4, 3..6), r.int("rows", 6, 3..12))
+            val grid = GridSpec(r.int("cols", 4, 3..6), r.int("rows", 6, 3..16))
             ThemeHome(
                 grid.takeIf { h.has("cols") || h.has("rows") },
                 if (h.has("labels")) h.optBoolean("labels", true) else null,
@@ -262,11 +270,30 @@ object ThemeJson {
             island = ThemeIsland(n.color("fill", ThemeIsland().fill), n.int("radius", ThemeIsland().radius, 0..44)),
             wallpaper = Reader(o, "theme", problems).file("wallpaper"),
             preview = Reader(o, "theme", problems).file("preview"),
+            texture = Reader(o, "theme", problems).file("texture"),
+            orbit = orbit(o.optJSONObject("orbit"), problems),
             home = home,
             dir = dir,
         )
         return Parsed(spec, problems)
     }
+
+    private fun orbit(o: JSONObject?, problems: MutableList<String>): Orbit.Shapes? {
+        if (o == null) return null
+        fun numbers(a: JSONArray?): List<Float> =
+            (0 until (a?.length() ?: 0)).map { a!!.optDouble(it, Double.NaN).toFloat() }.takeIf { list -> list.none { it.isNaN() } }.orEmpty()
+        val hero = numbers(o.optJSONArray("hero"))
+        val focus = numbers(o.optJSONArray("focus"))
+        val aspect = o.optDouble("aspect", 0.0).toFloat()
+        val walls = o.optJSONArray("walls")
+        val others = (0 until (walls?.length() ?: 0)).map { numbers(walls!!.optJSONArray(it)) }
+        if (aspect <= 0f || focus.size != 2 || hero.size < 6 || hero.size % 2 != 0 || others.any { it.size < 6 || it.size % 2 != 0 }) {
+            problems += "orbit: needs aspect, focus [x, y], hero [x, y, ...] and walls [[x, y, ...]]"
+            return null
+        }
+        return Orbit.Shapes(aspect, focus[0], focus[1], hero, others)
+    }
+
 }
 
 /** What applying a theme does to the home screen. Pure. */
@@ -287,7 +314,9 @@ object ThemeLayout {
             .map { rescale(it, state.config.rows, grid.rows) }
         return state.copy(
             config = config.copy(cols = grid.cols, rows = grid.rows, showLabels = home.labels ?: config.showLabels, dockSlots = home.dock),
-            items = HomeLayout.fitToGrid(home.items + kept, grid, state.config.autoRemovePages),
+            items = HomeLayout.fitToGrid(
+                home.items + if (spec.orbit != null) Orbit.clearFirstPage(kept) else kept, grid, state.config.autoRemovePages,
+            ),
         )
     }
 

@@ -29,9 +29,10 @@ class CollectionTest {
                 assertTrue(HomeLayout.fits(item, layout.grid!!))
                 assertTrue(item.ref, NativeWidgets.all.any { it.ref == item.ref })
             }
-            File(pack, spec.wallpaper!!).readBytes().contentHashCode()
+            // Themes made for the user's own pictures bring no wallpaper.
+            spec.wallpaper?.let { File(pack, it).readBytes().contentHashCode() } ?: id.hashCode()
         }
-        assertEquals(13, ThemeSpec.baseIds.size)
+        assertEquals(16, ThemeSpec.baseIds.size)
         assertEquals(packs.size, packs.distinct().size)
     }
 

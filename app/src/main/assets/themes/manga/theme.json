@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "id": "manga",
+  "name": "Manga Panels",
+  "author": "ThemeLab",
+  "about": "Your own manga pages turn behind black and white lettering boxes and balloons. Add a zip of panels from the home menu.",
+  "colors": {
+    "accent": "#0B0B0B",
+    "onAccent": "#FFFFFF",
+    "sheet": "#FFFFFFFF",
+    "card": "#FFFFFFFF",
+    "cardHigh": "#E8E8E8",
+    "text": "#0B0B0B",
+    "textDim": "#4A4A4A",
+    "homeText": "#0B0B0B",
+    "dock": "#FFFFFFFF",
+    "folder": "#FFFFFFFF",
+    "scrim": "#99000000",
+    "good": "#1E1E1E",
+    "warn": "#5A4300",
+    "danger": "#A80018",
+    "border": "#0B0B0B"
+  },
+  "shapes": { "card": 0, "chip": 0, "menu": 0, "folder": 4, "dock": 4, "widget": 0, "gap": 4 },
+  "icons": { "shape": "square", "look": "ink" },
+  "type": { "font": "ComicNeue.ttf", "clockWeight": 700 },
+  "island": { "fill": "#0B0B0B", "radius": 6 },
+  "preview": "preview.jpg",
+  "home": {
+    "cols": 4,
+    "rows": 10,
+    "labels": true,
+    "items": [
+      { "kind": "widget", "ref": "mclock", "col": 0, "row": 0, "w": 4, "h": 2 },
+      { "kind": "widget", "ref": "mweather", "col": 0, "row": 2, "w": 2, "h": 2 },
+      { "kind": "widget", "ref": "mpower", "col": 2, "row": 2, "w": 2, "h": 2 },
+      { "kind": "widget", "ref": "mnext", "col": 0, "row": 8, "w": 4, "h": 1 },
+      { "kind": "widget", "ref": "mbgm", "col": 0, "row": 9, "w": 4, "h": 1 }
+    ]
+  }
+}

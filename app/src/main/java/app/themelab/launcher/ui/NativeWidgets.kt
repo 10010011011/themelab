@@ -124,6 +124,19 @@ object NativeWidgets {
         NativeWidgetSpec("daycard", "Day and weather", "Date, weather from Breezy Weather and the sun", 2, 3),
         NativeWidgetSpec("fetch", "System card", "This phone, the way a terminal would list it", 2, 3),
         NativeWidgetSpec("command", "Command bar", "Open apps, search or ask from one line", 4, 1),
+        NativeWidgetSpec("stackclock", "Stacked clock", "Hours over minutes, with the date", 2, 3),
+        NativeWidgetSpec("air", "Weather card", "Weather now, from Breezy Weather", 2, 2),
+        NativeWidgetSpec("tether", "Battery line", "Battery as one line", 2, 1),
+        NativeWidgetSpec("nextup", "Next up", "Your next calendar event", 4, 1),
+        NativeWidgetSpec("player", "Player card", "What is playing, with a play button", 4, 1),
+        NativeWidgetSpec("mclock", "Chapter clock", "Time and date in a manga narration box", 4, 2),
+        NativeWidgetSpec("mweather", "Weather balloon", "The weather, spoken", 2, 2),
+        NativeWidgetSpec("mpower", "Power burst", "Battery as a shout", 2, 2),
+        NativeWidgetSpec("mnext", "Next chapter", "Your next calendar event", 4, 1),
+        NativeWidgetSpec("mbgm", "Background music", "What is playing, with a play button", 4, 1),
+        NativeWidgetSpec("console", "Console card", "Clock, weather, phone figures, reminders and music in one card", 4, 6),
+        NativeWidgetSpec("signal", "Signal line", "What is live right now, or how many notifications wait", 4, 1),
+        NativeWidgetSpec("board", "Dot board", "Minutes to your next event in dots, with an app chip", 4, 8),
     )
 
     fun label(ref: String): String = all.firstOrNull { it.ref == ref }?.label ?: ref
@@ -152,6 +165,19 @@ fun NativeWidget(ref: String, modifier: Modifier = Modifier) {
         "daycard" -> DayCardWidget(modifier)
         "fetch" -> FetchWidget(modifier)
         "command" -> CommandBar(modifier)
+        "console" -> ConsoleWidget(modifier)
+        "signal" -> SignalWidget(modifier)
+        "stackclock" -> StackClockWidget(modifier)
+        "air" -> AirWidget(modifier)
+        "tether" -> TetherWidget(modifier)
+        "nextup" -> NextUpWidget(modifier)
+        "player" -> PlayerWidget(modifier)
+        "mclock" -> MangaClockWidget(modifier)
+        "mweather" -> MangaWeatherWidget(modifier)
+        "mpower" -> MangaPowerWidget(modifier)
+        "mnext" -> MangaNextWidget(modifier)
+        "mbgm" -> MangaBgmWidget(modifier)
+        "board" -> BoardWidget(modifier)
     }
 }
 
@@ -434,10 +460,10 @@ private fun MusicWidget(modifier: Modifier) {
     }
 }
 
-private data class Charge(val percent: Int, val charging: Boolean)
+internal data class Charge(val percent: Int, val charging: Boolean)
 
 @Composable
-private fun rememberCharge(): Charge {
+internal fun rememberCharge(): Charge {
     val context = LocalContext.current
     var charge by remember { mutableStateOf(Charge(0, false)) }
     DisposableEffect(context) {

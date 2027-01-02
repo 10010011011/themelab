@@ -90,6 +90,7 @@ class IslandWindowController(private val service: AccessibilityService) {
     private var lastCalibrating = false
     private var lastInfo = ""
     private var lastEditing = false
+    private var lastHomeHidesBar = false
     private var lastListenerConnected = false
     private var editor: ComposeView? = null
     private var skipDismiss: String? = null
@@ -223,16 +224,17 @@ class IslandWindowController(private val service: AccessibilityService) {
                 IslandHub.ui,
                 IslandHub.settings,
                 IslandHub.calibrating,
-                IslandHub.editing,
+                combine(IslandHub.editing, IslandHub.homeHidesBar) { ed, home -> ed to home },
                 IslandHub.listenerConnected,
-            ) { ui, s, cal, ed, connected ->
-                HubState(ui, s, cal, ed, connected)
-            }.collect { st ->
+            ) { ui, s, cal, (ed, home), connected ->
+                HubState(ui, s, cal, ed, connected) to home
+            }.collect { (st, home) ->
                 handler.post {
                     lastUi = st.ui
                     lastSettings = st.settings
                     lastCalibrating = st.calibrating
                     lastEditing = st.editing
+                    lastHomeHidesBar = home
                     lastListenerConnected = st.listenerConnected
                     recompute()
                 }
@@ -302,13 +304,15 @@ class IslandWindowController(private val service: AccessibilityService) {
         val s = lastSettings
         val screen = readScreen()
         val locked = keyguard?.isKeyguardLocked == true
-        val visible = s.enabled && !screen.landscape && !locked && !lastEditing && !(s.hideFullscreen && fullscreen)
+        // The home screen of a theme that hides the status bar is not a fullscreen app.
+        val covered = fullscreen && !lastHomeHidesBar
+        val visible = s.enabled && !screen.landscape && !locked && !lastEditing && !(s.hideFullscreen && covered)
         if (lastUi.mode != IslandMode.EXPANDED) {
             setTyping(false)
             autoReplyId = null
         }
         if (s.enabled && s.demo) demo.start(service.packageName) else demo.stop()
-        HeadsUpGuard.sync(service, s.enabled, s.suppressHeadsUp, lastListenerConnected, fullscreen)
+        HeadsUpGuard.sync(service, s.enabled, s.suppressHeadsUp, lastListenerConnected, covered)
 
         val lay = IslandGeometry.layout(screen.cutout, screen.widthPx, screen.density, s, screen.exact)
         val p = IslandPresenter.present(

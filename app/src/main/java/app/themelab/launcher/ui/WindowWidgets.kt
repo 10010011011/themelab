@@ -121,7 +121,7 @@ data class CommandRequest(val mode: CommandMode, val text: String)
 
 /** Counts up while the home screen is in front, so nothing moves or wakes the phone when it is not. */
 @Composable
-private fun rememberBeat(everyMillis: Long): Int {
+internal fun rememberBeat(everyMillis: Long): Int {
     var beat by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, everyMillis) {
@@ -137,7 +137,7 @@ private fun rememberBeat(everyMillis: Long): Int {
 
 /** Reads something off the main thread, again each time the home screen returns and then every [everyMillis]. */
 @Composable
-private fun <T> rememberReading(initial: T, everyMillis: Long, key: Any?, read: () -> T): T {
+internal fun <T> rememberReading(initial: T, everyMillis: Long, key: Any?, read: () -> T): T {
     var value by remember { mutableStateOf(initial) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, key) {
@@ -155,7 +155,7 @@ private val arrived = HashSet<String>()
 
 /** Fades and rises once, the first time a widget appears. */
 @Composable
-private fun rememberArrival(key: String, delayMillis: Int): Modifier {
+internal fun rememberArrival(key: String, delayMillis: Int): Modifier {
     val shown = remember { Animatable(if (key in arrived) 1f else 0f) }
     LaunchedEffect(key) {
         shown.animateTo(1f, tween(420, delayMillis))
@@ -169,7 +169,7 @@ private fun rememberArrival(key: String, delayMillis: Int): Modifier {
 
 /** Widget text follows the widget's size, not the phone's font size, so nothing gets cut off. */
 @Composable
-private fun Mono(text: String, size: Float, color: Color, modifier: Modifier = Modifier, lines: Int = 1, align: TextAlign? = null) {
+internal fun Mono(text: String, size: Float, color: Color, modifier: Modifier = Modifier, lines: Int = 1, align: TextAlign? = null) {
     val unit = with(LocalDensity.current) { size.dp.toSp() }
     Text(
         text, modifier, color = color, fontSize = unit, lineHeight = unit * 1.3f, maxLines = lines, softWrap = lines > 1,
@@ -183,7 +183,7 @@ private fun Rule() {
 }
 
 @Composable
-private fun uses24(): Boolean = when (LocalLab.current.timeFormat) {
+internal fun uses24(): Boolean = when (LocalLab.current.timeFormat) {
     TimeFormat.H24 -> true
     TimeFormat.H12 -> false
     TimeFormat.AUTO -> DateFormat.is24HourFormat(LocalContext.current)
@@ -202,7 +202,7 @@ private fun rememberDaylight(weather: WeatherSource.State): Daylight {
 }
 
 @Composable
-private fun rememberWeather(): WeatherSource.State {
+internal fun rememberWeather(): WeatherSource.State {
     val context = LocalContext.current
     return rememberReading<WeatherSource.State>(WeatherSource.State.Empty, 120_000, Unit) { WeatherSource.read(context) }
 }

@@ -26,3 +26,11 @@ The icons of the menus and settings (`ui/UiIcons.kt`), and the phone and bell pi
 ## Google overlay interface
 
 `app/src/main/aidl/com/google/android/libraries/launcherclient/` comes from Lawnchair (https://github.com/LawnchairLauncher/lawnchair), Apache License 2.0.
+
+## Fonts
+
+The Launchpad theme ships Oxanium (Copyright 2019 The Oxanium Project Authors, https://github.com/sevmeyer/oxanium), licensed under the SIL Open Font License 1.1; the licence lies beside the font in `app/src/main/assets/themes/launchpad/OFL.txt`.
+
+The Freefall theme ships Sora (Copyright 2019 The Sora Project Authors, https://github.com/sora-xor/sora-font), under the same licence; see `app/src/main/assets/themes/freefall/OFL.txt`.
+
+The Manga Panels theme ships Bangers (Copyright 2010 The Bangers Project Authors) and Comic Neue (Copyright 2014 The Comic Neue Project Authors), under the same licence; see `OFL.txt` and `OFL-ComicNeue.txt` in `app/src/main/assets/themes/manga/`.

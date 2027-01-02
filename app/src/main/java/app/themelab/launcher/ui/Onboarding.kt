@@ -66,7 +66,7 @@ fun Onboarding(onSetDefault: () -> Unit, onOpenSettings: () -> Unit) {
             if (pack.id != current) {
                 Lab.store.updateWithUndo { home ->
                     val next = ThemeLayout.apply(home, pack, withLayout)
-                    next.copy(config = next.config.copy(wallpaper = pack.id))
+                    if (pack.wallpaper != null) next.copy(config = next.config.copy(wallpaper = pack.id)) else next
                 }
                 Lab.apps.refresh()
             }

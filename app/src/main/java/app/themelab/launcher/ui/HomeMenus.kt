@@ -1,5 +1,6 @@
 package app.themelab.launcher.ui
 
+import app.themelab.launcher.Lab
 import app.themelab.launcher.data.AppInfo
 import app.themelab.launcher.data.HomeStore
 import app.themelab.launcher.data.PauseManager
@@ -59,17 +60,21 @@ class HomeMenus(
         removed("Removed from home")
     }
 
+    /** A theme that gathers icons round the wallpaper: nothing there has a size or a selection. */
+    private fun gathered() = Lab.themes.themes.value.any { it.id == store.state.config.themeId && it.orbit != null }
+
     private fun item(item: HomeItem): MenuSpec {
+        val orbit = gathered()
         val removeEntry = entry("Remove from home", UiIcons.Close) { remove(item) }
         val resize = entry("Resize", UiIcons.Resize) { ui.resizeId = item.id }
         val inGrid = store.state.items.any { it.id == item.id }
         return when (item.kind) {
-            ItemKind.APP -> env.apps[item.ref]?.let { a -> app(a, inDrawer = false, select = { onSelect(setOf(item.id)) }) { remove(item) } }
+            ItemKind.APP -> env.apps[item.ref]?.let { a -> app(a, inDrawer = false, select = { onSelect(setOf(item.id)) }.takeIf { !orbit }) { remove(item) } }
                 ?: MenuSpec("App", lines = listOf(removeEntry))
-            ItemKind.FOLDER -> folder(item, removeEntry, resize.takeIf { inGrid })
+            ItemKind.FOLDER -> folder(item, removeEntry, resize.takeIf { inGrid && !orbit })
             ItemKind.SHORTCUT -> {
                 val pkg = ShortcutRef.decode(item.ref)?.pkg.orEmpty()
-                MenuSpec(nameOf(item, env), quick = listOf(entry("App info", UiIcons.Info) { actions.appInfo(pkg) }), lines = listOf(selectEntry(item.id), removeEntry))
+                MenuSpec(nameOf(item, env), quick = listOf(entry("App info", UiIcons.Info) { actions.appInfo(pkg) }), lines = listOfNotNull(selectEntry(item.id).takeIf { !orbit }, removeEntry))
             }
             ItemKind.WIDGET -> MenuSpec(NativeWidgets.label(item.ref), quick = listOf(resize), lines = listOf(removeEntry))
             ItemKind.APPWIDGET -> {
@@ -97,9 +102,9 @@ class HomeMenus(
                 else entry("Pause all today", UiIcons.Hourglass) { pauseToday(pkgs, "These apps are") },
                 resize,
             ),
-            lines = listOf(
+            lines = listOfNotNull(
                 entry("Take apart", UiIcons.Apps) { store.updateWithUndo { tidy(Folders.ungroup(it, item.id)) }; removed("Folder taken apart") },
-                selectEntry(item.id),
+                selectEntry(item.id).takeIf { !gathered() },
                 removeEntry,
             ),
         )
@@ -175,13 +180,21 @@ class HomeMenus(
         val locked = store.state.config.locked
         val current = page()
         val removable = Pages.isEmpty(store.state, current) && store.state.pageCount > 1
+        // A theme that gathers icons round the wallpaper has two choices of its own.
+        val orbit = gathered()
+        val every = store.state.config.orbitAll
         return MenuSpec(
             "Home screen",
             lines = listOfNotNull(
+                entry("Manga panels", UiIcons.Palette) { ui.panels = true }.takeIf { store.state.config.themeId == "manga" },
+                entry("Edit clear area", UiIcons.Check) { ui.masking = true }.takeIf { orbit },
+                entry(if (every) "Only home screen apps" else "Show every app", UiIcons.Apps) {
+                    store.update { it.copy(config = it.config.copy(orbitAll = !every)) }
+                }.takeIf { orbit },
                 entry("Widgets", UiIcons.Widgets) { ui.screen = Screen.Widgets(null) },
                 entry("Wallpaper", UiIcons.Wallpaper) { actions.wallpaper() },
                 entry("Home settings", UiIcons.Settings) { ui.screen = Screen.Settings },
-                entry("Select multiple apps", UiIcons.Check) { onSelect(emptySet()) }.takeIf { !locked },
+                entry("Select multiple apps", UiIcons.Check) { onSelect(emptySet()) }.takeIf { !locked && !orbit },
                 entry("Edit pages", UiIcons.Apps) { ui.screen = Screen.Pages }.takeIf { !locked },
                 entry("Remove this empty page", UiIcons.Delete) {
                     store.updateWithUndo { Pages.remove(it, current) ?: it }

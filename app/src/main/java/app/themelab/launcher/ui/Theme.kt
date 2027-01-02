@@ -57,6 +57,15 @@ class LabTokens(spec: ThemeSpec, val accent: Color, val onAccent: Color, val fon
     val skyPlace = config.skyPlace
     val fetchName = config.fetchName
     val commandMode = config.commandMode
+    /** The Launchpad home: a header bar, no dock and no status bar. */
+    val pad = spec.id == "launchpad"
+    val pack = spec
+    val reminders = config.reminders
+    val osName = config.osName
+    val chipApp = config.chipApp
+    val orbit = spec.orbit
+    /** The user's manga pages turn behind the home screen, and names sit in lettering boxes. */
+    val manga = spec.id == "manga"
     val alignClock = spec.id == "paper" || spec.id == "dune" || spec.id == "matcha" ||
         clockFace == ClockFace.SERIF || clockFace == ClockFace.DIAL || clockFace == ClockFace.SPLIT || glass
     val timeFormat = config.timeFormat

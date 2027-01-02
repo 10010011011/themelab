@@ -64,6 +64,10 @@ class HomeLinks(
     /** Changes a setting a widget keeps. */
     val edit: ((HomeConfig) -> HomeConfig) -> Unit = {},
     val command: (CommandMode, String) -> Unit = { _, _ -> },
+    /** Opens the app whose name matches best; false when none does. */
+    val launch: (String) -> Boolean = { false },
+    /** Opens the Manga theme's page settings. */
+    val panels: () -> Unit = {},
 )
 
 val LocalLinks = staticCompositionLocalOf { HomeLinks() }
@@ -106,6 +110,12 @@ class HomeUi {
     /** The command bar's input, while it is open. */
     var command by mutableStateOf<CommandRequest?>(null)
 
+    /** The Freefall theme's clear area is being painted. */
+    var masking by mutableStateOf(false)
+
+    /** The Manga theme's page settings are open. */
+    var panels by mutableStateOf(false)
+
     /** Set while several icons are being picked. */
     var selection by mutableStateOf<SelectState?>(null)
 
@@ -127,6 +137,8 @@ class HomeUi {
         when {
             naming != null -> naming = null
             command != null -> command = null
+            masking -> masking = false
+            panels -> panels = false
             asleep != null -> asleep = null
             menu != null -> menu = null
             resizeId != null -> resizeId = null

@@ -78,7 +78,28 @@ object IconFactory {
             paint.strokeWidth = size * .068f
             canvas.drawPath(path, paint)
         }
+        if (style.look == IconLook.INK) return inked(cut(contents, path, px), path, px)
         return cut(contents, path, px)
+    }
+
+    /** Black and white with a firmer contrast, and the outline drawn round it as a panel is. */
+    private fun inked(art: Bitmap, path: Path, px: Int): Bitmap {
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val grey = ColorMatrix().apply { setSaturation(0f) }
+        val firm = 1.25f
+        val lift = 128f * (1 - firm)
+        grey.postConcat(ColorMatrix(floatArrayOf(firm, 0f, 0f, 0f, lift, 0f, firm, 0f, 0f, lift, 0f, 0f, firm, 0f, lift, 0f, 0f, 0f, 1f, 0f)))
+        c.drawBitmap(art, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(grey) })
+        c.drawPath(
+            path,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = px * 0.06f
+                color = Color.BLACK
+            },
+        )
+        return out
     }
 
     /** The layers of an adaptive icon are larger than what is seen of them: a quarter more on every side. */

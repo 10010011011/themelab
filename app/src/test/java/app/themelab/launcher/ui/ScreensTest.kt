@@ -261,7 +261,8 @@ class ScreensTest {
         }
         packs.take(ThemeSpec.baseIds.size).forEach { spec ->
             assertNotNull(spec.id, Lab.themes.picture(spec, spec.preview))
-            assertNotNull(spec.id, WallpaperFiles.load(context, Lab.themes, spec.id))
+            // Themes made for the user's own pictures bring no wallpaper.
+            if (spec.wallpaper != null) assertNotNull(spec.id, WallpaperFiles.load(context, Lab.themes, spec.id))
             rule.runOnUiThread { Lab.store.update { it.copy(config = it.config.copy(themeId = spec.id, wallpaper = spec.id)) } }
             home.pass(900)
             shot("phase2-${spec.id}")

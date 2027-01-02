@@ -41,6 +41,14 @@ object HomeCodec {
         if (c.skyPlace.isNotEmpty()) appendLine("skyPlace=${Esc.enc(c.skyPlace)}")
         if (c.fetchName.isNotEmpty()) appendLine("fetchName=${Esc.enc(c.fetchName)}")
         if (c.commandMode.isNotEmpty()) appendLine("commandMode=${c.commandMode}")
+        if (c.reminders.isNotEmpty()) appendLine("reminders=${Esc.enc(c.reminders)}")
+        if (c.osName.isNotEmpty()) appendLine("osName=${Esc.enc(c.osName)}")
+        if (c.chipApp.isNotEmpty()) appendLine("chipApp=${Esc.enc(c.chipApp)}")
+        if (c.orbitMask.isNotEmpty()) appendLine("orbitMask=${c.orbitMask}")
+        if (c.orbitAll) appendLine("orbitAll=true")
+        if (c.panelTrigger.isNotEmpty()) appendLine("panelTrigger=${c.panelTrigger}")
+        if (c.panelFlip.isNotEmpty()) appendLine("panelFlip=${c.panelFlip}")
+        if (c.panelMinutes > 0) appendLine("panelMinutes=${c.panelMinutes}")
         appendLine("accent=${c.accent}")
         appendLine("systemPalette=${flag(c.systemPalette)}")
         appendLine("appearance=${c.appearance.name}")
@@ -93,7 +101,7 @@ object HomeCodec {
         fun gesture(old: GestureAction) = GestureAction.entries.firstOrNull { it.name == value } ?: old
         return when (key) {
             "cols" -> n?.takeIf { it in 3..6 }?.let { c.copy(cols = it) } ?: c
-            "rows" -> n?.takeIf { it in 3..12 }?.let { c.copy(rows = it) } ?: c
+            "rows" -> n?.takeIf { it in 3..16 }?.let { c.copy(rows = it) } ?: c
             "labels" -> c.copy(showLabels = value != "0")
             "drawer" -> DrawerStyle.entries.firstOrNull { it.name == value }?.let { c.copy(drawer = it) } ?: c
             "iconScale" -> n?.let { c.copy(iconScale = it.coerceIn(70, 130)) } ?: c
@@ -110,6 +118,14 @@ object HomeCodec {
             "skyPlace" -> c.copy(skyPlace = Esc.dec(value))
             "fetchName" -> c.copy(fetchName = Esc.dec(value))
             "commandMode" -> c.copy(commandMode = value)
+            "reminders" -> c.copy(reminders = Esc.dec(value))
+            "osName" -> c.copy(osName = Esc.dec(value))
+            "chipApp" -> c.copy(chipApp = Esc.dec(value))
+            "orbitMask" -> c.copy(orbitMask = value)
+            "orbitAll" -> c.copy(orbitAll = value == "true")
+            "panelTrigger" -> c.copy(panelTrigger = value)
+            "panelFlip" -> c.copy(panelFlip = value)
+            "panelMinutes" -> n?.let { c.copy(panelMinutes = it.coerceIn(0, 240)) } ?: c
             "accent" -> n?.let { c.copy(accent = it) } ?: c
             "systemPalette" -> c.copy(systemPalette = value == "1")
             "appearance" -> Appearance.entries.firstOrNull { it.name == value }?.let { c.copy(appearance = it) } ?: c

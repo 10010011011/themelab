@@ -76,7 +76,10 @@ fun Workspace(
     modifier: Modifier = Modifier,
     selected: Set<String> = emptySet(),
     carrying: Boolean = false,
+    /** Set, a tap on bare page is reported, for a theme that draws its own icons under the pages. */
+    onEmptyTap: ((Offset) -> Unit)? = null,
 ) {
+    val emptyTap by rememberUpdatedState(onEmptyTap)
     val emptyPress by rememberUpdatedState(onEmptyPress)
     val emptyDouble by rememberUpdatedState(onEmptyDoubleTap)
     BoxWithConstraints(
@@ -97,8 +100,10 @@ fun Workspace(
         ) { page ->
             Box(Modifier.fillMaxSize()) {
                 Box(
-                    Modifier.fillMaxSize().pointerInput(Unit) {
-                        detectTapGestures(onLongPress = { emptyPress(it) }, onDoubleTap = { emptyDouble() })
+                    Modifier.fillMaxSize().pointerInput(onEmptyTap != null) {
+                        // With taps to report, waiting to rule out a double tap would delay every app; the caller tells them apart.
+                        if (emptyTap != null) detectTapGestures(onLongPress = { emptyPress(it) }, onTap = { emptyTap?.invoke(it) })
+                        else detectTapGestures(onLongPress = { emptyPress(it) }, onDoubleTap = { emptyDouble() })
                     },
                 )
                 if (ghost != null && ghost.page == page) GhostFrame(ghost, cellW, cellH)
@@ -256,7 +261,7 @@ fun DockBar(
 fun PageDots(count: Int, current: Int, adding: Boolean, onLongPress: () -> Unit = {}) {
     val t = LocalLab.current
     Row(
-        Modifier.fillMaxWidth().height(if (t.framed) 12.dp else 20.dp).pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) },
+        Modifier.fillMaxWidth().height(if (t.framed || t.pad) 12.dp else 20.dp).pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

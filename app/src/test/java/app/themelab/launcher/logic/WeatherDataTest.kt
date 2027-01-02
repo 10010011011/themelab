@@ -21,9 +21,10 @@ class WeatherDataTest {
             day(today.plusDays(3), 28.0, 13.0, "clear"),
         ).joinToString(",")
         val json = """{"current":{"weatherText":"Clear","weatherCode":"clear","temperature":{"temperature":{"value":20.6},
-            "computedApparent":{"value":19.0}}},"daily":[$days]}"""
+            "computedApparent":{"value":19.0}},"wind":{"speed":{"value":1.2,"unit":"mps"}}},"daily":[$days]}"""
         val report = WeatherData.parse(json, today, ZoneOffset.UTC)!!
         assertEquals(21, report.temp)
+        assertEquals("1 M/S", report.wind)
         assertEquals(19, report.feels)
         assertEquals(25, report.today?.high)
         assertEquals(13, report.today?.low)

@@ -62,6 +62,15 @@ object IslandHub {
     /** True while the island editor is open: the island hides and a full-screen editor takes its place. */
     val editing: StateFlow<Boolean> = editingFlow.asStateFlow()
 
+    private val homeHidesBarFlow = MutableStateFlow(false)
+
+    /** True while the home screen is in front and has hidden the status bar itself. */
+    val homeHidesBar: StateFlow<Boolean> = homeHidesBarFlow.asStateFlow()
+
+    fun setHomeHidesBar(on: Boolean) {
+        homeHidesBarFlow.value = on
+    }
+
     /** How many notifications wait for each package, for the dots on the icons. Empty without notification access. */
     val dots: StateFlow<Map<String, Int>> = dotsFlow.asStateFlow()
 

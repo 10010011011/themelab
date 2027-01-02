@@ -88,6 +88,20 @@ data class HomeConfig(
     val fetchName: String = "",
     /** What the command bar does with what is typed. */
     val commandMode: String = "",
+    /** The Launchpad card's reminders, one a line. */
+    val reminders: String = "",
+    /** The name on the Launchpad header. */
+    val osName: String = "",
+    /** The app behind the Launchpad chip, by name. */
+    val chipApp: String = "",
+    /** The part of the screen the arrangement keeps clear, painted by hand; empty goes by the theme's picture. */
+    val orbitMask: String = "",
+    /** Gather every installed app round the subject, not only those on the home screen. */
+    val orbitAll: Boolean = false,
+    /** When the Manga theme turns the page, how, and every how many minutes; empty and 0 take the defaults. */
+    val panelTrigger: String = "",
+    val panelFlip: String = "",
+    val panelMinutes: Int = 0,
     /** Empty means the theme decides. */
     val iconShape: String = "",
     val iconLook: String = "",
