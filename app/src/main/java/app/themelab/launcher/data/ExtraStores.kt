@@ -203,8 +203,8 @@ class CountdownStore(context: Context) : IslandHandler {
     fun onAlarmFired(endsAtMs: Long, label: String) {
         val s = flow.value
         val now = System.currentTimeMillis()
-        if (s.running && (s.endsAtMs == endsAtMs || s.remaining(now) <= 2_000L)) {
-            complete(s, s.endsAtMs ?: endsAtMs, label.ifBlank { s.label })
+        if (s.running && (s.deadlineWallMs == endsAtMs || s.remaining(now) <= 2_000L)) {
+            complete(s, if (s.deadlineWallMs > 0L) s.deadlineWallMs else endsAtMs, label.ifBlank { s.label })
         } else if (endsAtMs > 0L && now >= endsAtMs - 2_000L && !s.running && !s.active) {
             // Already reset by foreground tick; TimerAlert deduplicates by endsAtMs.
             TimerAlert.fire(app, endsAtMs, label.ifBlank { "Timer" })
@@ -243,12 +243,12 @@ class CountdownStore(context: Context) : IslandHandler {
         val now = System.currentTimeMillis()
         val left = s.remaining(now)
         if (s.running && left <= 0L) {
-            complete(s, s.endsAtMs ?: now, s.label)
+            complete(s, if (s.deadlineWallMs > 0L) s.deadlineWallMs else now, s.label)
             return
         }
         if (s.running) {
             handler.postDelayed(finishCheck, left.coerceAtLeast(100L))
-            TimerAlert.schedule(app, s.endsAtMs, s.label)
+            TimerAlert.schedule(app, s.deadlineWallMs.takeIf { it > 0L }, s.label)
         } else {
             TimerAlert.schedule(app, null, s.label)
         }

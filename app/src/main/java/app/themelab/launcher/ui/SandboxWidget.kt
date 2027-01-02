@@ -181,7 +181,7 @@ private fun SandboxWebView(data: SandboxData, modifier: Modifier) {
         WebView(context).apply {
             setBackgroundColor(AColor.parseColor("#0E0E12"))
             // Reclaim the sandbox renderer first under memory pressure so the launcher stays alive.
-            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVE, true)
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
