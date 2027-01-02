@@ -51,11 +51,13 @@ object SandboxPolicy {
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline' data:; script-src 'unsafe-inline' 'unsafe-eval'; img-src data: blob:; font-src data:; connect-src 'none'; media-src data: blob:;\">"
         }
         val body = html.trim()
-        return if (body.contains("<html", ignoreCase = true)) {
-            if (body.contains("<head", ignoreCase = true)) {
-                Regex("<head[^>]*>", RegexOption.IGNORE_CASE).replaceFirst(body) { "${it.value}\n$csp" }
+        val htmlMatch = Regex("<html(?:\\s[^>]*)?>", RegexOption.IGNORE_CASE).find(body)
+        return if (htmlMatch != null) {
+            val headMatch = Regex("<head(?:\\s[^>]*)?>", RegexOption.IGNORE_CASE).find(body)
+            if (headMatch != null) {
+                body.replaceRange(headMatch.range, "${headMatch.value}\n$csp")
             } else {
-                Regex("<html[^>]*>", RegexOption.IGNORE_CASE).replaceFirst(body) { "${it.value}\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$csp</head>" }
+                body.replaceRange(htmlMatch.range, "${htmlMatch.value}\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">$csp</head>")
             }
         } else {
             """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">$csp<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0e0e12;color:#f4f4f6;font-family:system-ui,sans-serif;}</style></head><body>$body</body></html>"""
