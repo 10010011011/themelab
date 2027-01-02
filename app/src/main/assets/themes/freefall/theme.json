@@ -42,6 +42,7 @@
   "fill": "#0A111C",
   "radius": 24
  },
+ "wallpaper": "wallpaper.jpg",
  "preview": "preview.jpg",
  "home": {
   "cols": 4,

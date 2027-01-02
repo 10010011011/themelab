@@ -27,13 +27,47 @@ object PanelStore {
     /** Moves on whenever pages are added or removed. */
     val version: StateFlow<Int> = changed.asStateFlow()
 
+    private const val BUNDLED_DIR = "themes/manga/panels"
+    private const val SEEDED_FILE = ".seeded"
+
     private fun folder(context: Context) = File(context.filesDir, "panels")
 
-    fun list(context: Context): List<File> = folder(context).listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
+    fun list(context: Context): List<File> =
+        folder(context).listFiles()?.filter { it.isFile && !it.name.startsWith('.') }?.sortedBy { it.name }.orEmpty()
+
+    /** Blocking; copies the bundled manga panels into private storage once so they turn automatically out of the box. */
+    @Synchronized
+    fun seedBundled(context: Context): Int {
+        val dir = folder(context).apply { mkdirs() }
+        val marker = File(dir, SEEDED_FILE)
+        if (marker.exists()) return 0
+        if (list(context).isNotEmpty()) {
+            runCatching { marker.writeText("1") }
+            return 0
+        }
+        val names = runCatching { context.assets.list(BUNDLED_DIR).orEmpty() }.getOrDefault(emptyArray())
+            .filter { isPanelName(it) }
+            .sorted()
+        var added = 0
+        for ((i, name) in names.withIndex()) {
+            val outFile = File(dir, "bundled-${"%03d".format(i)}-$name")
+            val ok = runCatching {
+                context.assets.open("$BUNDLED_DIR/$name").use { input ->
+                    outFile.outputStream().use { out -> input.copyTo(out) }
+                }
+                true
+            }.getOrDefault(false)
+            if (ok) added++ else outFile.delete()
+        }
+        runCatching { marker.writeText("1") }
+        if (added > 0) changed.value++
+        return added
+    }
 
     /** Blocking; returns how many pages were added. Each of [uris] is a picture or a zip of pictures. */
     fun add(context: Context, uris: List<Uri>): Int {
         val folder = folder(context).apply { mkdirs() }
+        runCatching { File(folder, SEEDED_FILE).writeText("1") }
         var count = list(context).size
         var bytes = list(context).sumOf { it.length() }
         var added = 0
@@ -81,6 +115,8 @@ object PanelStore {
     }
 
     fun clear(context: Context) {
+        val dir = folder(context).apply { mkdirs() }
+        runCatching { File(dir, SEEDED_FILE).writeText("1") }
         list(context).forEach { it.delete() }
         changed.value++
     }

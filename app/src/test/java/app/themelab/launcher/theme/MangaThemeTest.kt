@@ -19,6 +19,9 @@ class MangaThemeTest {
         assertNull(spec.wallpaper)
         assertEquals(IconLook.INK, spec.icons.look)
         assertTrue(File("$dir/Bangers.ttf").isFile && File("$dir/${spec.type.font}").isFile)
+        val panels = File("$dir/panels").listFiles()?.filter { it.isFile }.orEmpty()
+        assertEquals(22, panels.size)
+        assertTrue(panels.all { app.themelab.launcher.logic.isPanelName(it.name) })
     }
 
     @Test fun thePageChoicesSurviveABackup() {

@@ -16,7 +16,8 @@ class FreefallThemeTest {
     @Test fun itBringsOutlinesToGatherRoundAndNoWallpaper() {
         assertEquals(emptyList<String>(), parsed.problems)
         val spec = parsed.spec!!
-        assertNull(spec.wallpaper)
+        assertEquals("wallpaper.jpg", spec.wallpaper)
+        assertTrue(File("src/main/assets/themes/freefall/${spec.wallpaper}").isFile)
         val shapes = spec.orbit!!
         val mask = Orbit.Mask.of(shapes, 1080f / 2460f)
         val (x, y) = Orbit.toScreen(shapes.focusX, shapes.focusY, shapes.aspect, 1080f / 2460f)

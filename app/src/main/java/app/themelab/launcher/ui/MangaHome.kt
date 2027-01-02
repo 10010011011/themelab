@@ -436,6 +436,7 @@ class Panels(val files: List<File>, val page: Int, val turn: () -> Unit)
 @Composable
 fun rememberPanels(config: HomeConfig, inView: Boolean): Panels {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { PanelStore.seedBundled(context) } }
     val version by PanelStore.version.collectAsState()
     val files = remember(version) { PanelStore.list(context) }
     val deck = remember { PanelDeck() }
